@@ -249,37 +249,6 @@ local MD = (function()
         return false, nil, 0
     end
 
-    local function md_isWatchingMe(modPlayer)
-        if not modPlayer or modPlayer == lp then return false end
-        local myChar = lp.Character
-        local modChar = modPlayer.Character
-        if not myChar or not modChar then return false end
-
-        local myHRP = myChar:FindFirstChild("HumanoidRootPart")
-        local modHead = modChar:FindFirstChild("Head")
-        if not myHRP or not modHead then return false end
-
-        local toMe = (myHRP.Position - modHead.Position)
-        local dist = toMe.Magnitude
-        if dist > 300 then return false end
-        toMe = toMe.Unit
-
-        local modLook = modHead.CFrame.LookVector
-        local dot = modLook:Dot(toMe)
-        if dot < 0.85 then return false end
-
-        local params = RaycastParams.new()
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        params.FilterDescendantsInstances = { modChar }
-        params.IgnoreWater = true
-        local result = workspace:Raycast(modHead.Position, (myHRP.Position - modHead.Position), params)
-        if result and result.Instance then
-            local hitModel = result.Instance:FindFirstAncestorOfClass("Model")
-            if hitModel ~= myChar then return false end
-        end
-        return true
-    end
-
     local function md_scanAll()
         for _, player in ipairs(Players:GetPlayers()) do
             if player ~= lp then
@@ -333,19 +302,16 @@ local MD = (function()
     end
     API._state = _S
     API.isMod = md_isMod
-    API.isWatchingMe = md_isWatchingMe
     task.delay(2, function() md_scanAll() end)
     return API
 end)()
 
 local _adminGroup = nil
 local _adminScroll = nil
-local _spectatorLabel = nil
-local _adminStatusDot = nil
 local _adminCountLabel = nil
 local _adminLastHeight = nil
 local ADMIN_WINDOW_WIDTH = 250
-local ADMIN_HEADER_HEIGHT = 82
+local ADMIN_HEADER_HEIGHT = 50
 local ADMIN_LIST_HEADER = 28
 local ADMIN_BOTTOM_PADDING = 8
 local ADMIN_EMPTY_CONTENT_HEIGHT = 36
@@ -353,10 +319,6 @@ local ADMIN_ROW_HEIGHT = 38
 local ADMIN_ROW_GAP = 4
 local ADMIN_WINDOW_MIN_HEIGHT = ADMIN_HEADER_HEIGHT + ADMIN_LIST_HEADER + ADMIN_EMPTY_CONTENT_HEIGHT + ADMIN_BOTTOM_PADDING
 local ADMIN_WINDOW_MAX_HEIGHT = 420
-local ADMIN_WATCH_ROW = Color3.fromRGB(70, 10, 25)
-local ADMIN_WATCH_DOT = Color3.fromRGB(255, 60, 60)
-local ADMIN_WATCH_TEXT = Color3.fromRGB(255, 90, 90)
-local ADMIN_SAFE_COLOR = Color3.fromRGB(110, 240, 130)
 local function ComputeAdminWindowHeight(staffCount)
     staffCount = math.max(0, math.floor(tonumber(staffCount) or 0))
     local contentH = ADMIN_EMPTY_CONTENT_HEIGHT
@@ -365,81 +327,46 @@ local function ComputeAdminWindowHeight(staffCount)
     end
     return math.clamp(ADMIN_HEADER_HEIGHT + ADMIN_LIST_HEADER + contentH + ADMIN_BOTTOM_PADDING, ADMIN_WINDOW_MIN_HEIGHT, ADMIN_WINDOW_MAX_HEIGHT)
 end
-local function GetWatchingModName()
-    if not MD or not MD._state then return nil end
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer then
-            local okMod, isMod = pcall(MD.isMod, player)
-            if okMod and isMod then
-                local okWatch, watching = pcall(MD.isWatchingMe, player)
-                if okWatch and watching then return player.Name end
-            end
-        end
-    end
-    return nil
-end
 local function UpdateAdminList()
     if not _adminGroup or not _adminScroll then return end
     pcall(function()
         for _, child in ipairs(_adminScroll:GetChildren()) do
             if not child:IsA("UIListLayout") then child:Destroy() end
         end
-        local currentWatcherName = GetWatchingModName()
         local staffCount = 0
         for _, player in ipairs(Players:GetPlayers()) do
             if player == LocalPlayer then continue end
             local okMod, isMod, label = pcall(MD.isMod, player)
             if okMod and isMod then
                 staffCount = staffCount + 1
-                local okWatch, res = pcall(MD.isWatchingMe, player)
-                local watching = okWatch and res == true
-                if watching and (not currentWatcherName or currentWatcherName == "") then
-                    currentWatcherName = player.Name
-                end
                 local row = Instance.new("Frame")
                 row.Name = "AdminRow"
                 row.Size = UDim2.new(1, -6, 0, ADMIN_ROW_HEIGHT)
-                row.BackgroundColor3 = watching and ADMIN_WATCH_ROW or C.Input
+                row.BackgroundColor3 = C.Input
                 row.BorderSizePixel = 0
                 row.Parent = _adminScroll
                 corner(row, 5)
-                if watching then outline(row, C.Pink) end
                 local dot = Instance.new("Frame")
                 dot.Size = UDim2.fromOffset(8, 8)
                 dot.Position = UDim2.new(0, 9, 0.5, -4)
-                dot.BackgroundColor3 = watching and ADMIN_WATCH_DOT or C.Pink
+                dot.BackgroundColor3 = C.Pink
                 dot.BorderSizePixel = 0
                 dot.Parent = row
                 corner(dot, 4)
                 local nameLabel = makeLabel(
                     row,
-                    (watching and "👁 " or "") .. player.Name .. " (" .. player.DisplayName .. ")",
+                    player.Name .. " (" .. player.DisplayName .. ")",
                     11,
-                    watching and ADMIN_WATCH_TEXT or C.Text,
+                    C.Text,
                     Enum.Font.GothamSemibold
                 )
-                nameLabel.Size = UDim2.new(1, watching and -92 or -34, 0, 17)
+                nameLabel.Size = UDim2.new(1, -34, 0, 17)
                 nameLabel.Position = UDim2.new(0, 24, 0, 2)
                 nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
                 local roleLabel = makeLabel(row, label or "Mod", 10, C.Muted, Enum.Font.Gotham)
                 roleLabel.Size = UDim2.new(1, -34, 0, 15)
                 roleLabel.Position = UDim2.new(0, 24, 0, 19)
                 roleLabel.TextTruncate = Enum.TextTruncate.AtEnd
-                if watching then
-                    local badge = Instance.new("TextLabel")
-                    badge.Name = "WatchingBadge"
-                    badge.Size = UDim2.fromOffset(58, 16)
-                    badge.Position = UDim2.new(1, -66, 0.5, -8)
-                    badge.BackgroundColor3 = C.Pink
-                    badge.BorderSizePixel = 0
-                    badge.Text = "WATCHING"
-                    badge.TextColor3 = Color3.new(1, 1, 1)
-                    badge.TextSize = 8
-                    badge.Font = Enum.Font.GothamBold
-                    badge.TextXAlignment = Enum.TextXAlignment.Center
-                    badge.Parent = row
-                    corner(badge, 4)
-                end
             end
         end
         if staffCount == 0 then
@@ -449,19 +376,6 @@ local function UpdateAdminList()
         end
         if _adminCountLabel then
             _adminCountLabel.Text = tostring(staffCount)
-        end
-        local hasWatcher = currentWatcherName ~= nil and currentWatcherName ~= ""
-        if _spectatorLabel then
-            if hasWatcher then
-                _spectatorLabel.Text = "👁 Watching: " .. currentWatcherName
-                _spectatorLabel.TextColor3 = ADMIN_WATCH_TEXT
-            else
-                _spectatorLabel.Text = "No one is spectating"
-                _spectatorLabel.TextColor3 = ADMIN_SAFE_COLOR
-            end
-        end
-        if _adminStatusDot then
-            _adminStatusDot.BackgroundColor3 = hasWatcher and ADMIN_WATCH_DOT or ADMIN_SAFE_COLOR
         end
         local targetHeight = ComputeAdminWindowHeight(staffCount)
         if _adminLastHeight ~= targetHeight then
@@ -476,8 +390,6 @@ local function DestroyAdminWindow()
     local group = _adminGroup
     _adminGroup = nil
     _adminScroll = nil
-    _spectatorLabel = nil
-    _adminStatusDot = nil
     _adminCountLabel = nil
     _adminLastHeight = nil
     if group and group.Parent then
@@ -522,27 +434,6 @@ local function CreateAdminWindow()
         headerLine.BackgroundColor3 = C.Border
         headerLine.BorderSizePixel = 0
         headerLine.Parent = group
-        local statusBox = Instance.new("Frame")
-        statusBox.Name = "StatusBox"
-        statusBox.Position = UDim2.fromOffset(10, 50)
-        statusBox.Size = UDim2.new(1, -20, 0, 28)
-        statusBox.BackgroundColor3 = C.Panel
-        statusBox.BorderSizePixel = 0
-        statusBox.Parent = group
-        corner(statusBox, 5)
-        outline(statusBox, C.Border)
-        _adminStatusDot = Instance.new("Frame")
-        _adminStatusDot.Name = "StatusDot"
-        _adminStatusDot.Size = UDim2.fromOffset(8, 8)
-        _adminStatusDot.Position = UDim2.new(0, 10, 0.5, -4)
-        _adminStatusDot.BackgroundColor3 = ADMIN_SAFE_COLOR
-        _adminStatusDot.BorderSizePixel = 0
-        _adminStatusDot.Parent = statusBox
-        corner(_adminStatusDot, 4)
-        _spectatorLabel = makeLabel(statusBox, "No one is spectating", 10, ADMIN_SAFE_COLOR, Enum.Font.GothamSemibold)
-        _spectatorLabel.Size = UDim2.new(1, -34, 1, 0)
-        _spectatorLabel.Position = UDim2.fromOffset(26, 0)
-        _spectatorLabel.TextTruncate = Enum.TextTruncate.AtEnd
         local listBox = Instance.new("Frame")
         listBox.Name = "StaffListBox"
         listBox.Position = UDim2.new(0, 10, 0, ADMIN_HEADER_HEIGHT)
@@ -1992,6 +1883,7 @@ local function GetSilentAimTarget()
 
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr == LocalPlayer then continue end
+        if not IsTargeted(plr) then continue end
 
         local char = plr.Character
         if not char then continue end
@@ -2029,8 +1921,13 @@ local function GetSilentAimTarget()
         -- кадр пропала из кадра), ещё 0.3 с стреляем в неё, а не сбрасываем.
         local gracePart = SilentLock.Part
         if SilentLock.Char and gracePart and gracePart.Parent and now < (SilentLock.Until or 0) then
+            local lockedPlr = SilentLock.Player
+            if not lockedPlr then
+                local okLookup, found = pcall(function() return Players:GetPlayerFromCharacter(SilentLock.Char) end)
+                lockedPlr = okLookup and found or nil
+            end
             local hum = SilentLock.Char:FindFirstChildOfClass("Humanoid")
-            local keep = hum ~= nil and hum.Health > 0
+            local keep = lockedPlr ~= nil and IsTargeted(lockedPlr) and hum ~= nil and hum.Health > 0
             if keep and wallCheck then
                 keep = SilentAimHasLineOfSightFrom(camPos, gracePart)
             end
