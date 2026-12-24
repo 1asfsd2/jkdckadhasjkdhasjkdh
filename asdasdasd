@@ -55,23 +55,23 @@ if oldAdmin then oldAdmin:Destroy() end
 
 
 local C = {
-    Background = Color3.fromRGB(12, 10, 14),
-    Sidebar = Color3.fromRGB(17, 14, 20),
-    Panel = Color3.fromRGB(25, 20, 28),
-    Input = Color3.fromRGB(18, 15, 22),
-    Border = Color3.fromRGB(75, 32, 50),
-    Pink = Color3.fromRGB(176, 1, 73), -- #B00149
-    PinkLight = Color3.fromRGB(225, 65, 130),
-    Text = Color3.fromRGB(245, 225, 235),
-    Muted = Color3.fromRGB(150, 125, 138),
-    Off = Color3.fromRGB(54, 42, 48),
-    Selected = Color3.fromRGB(115, 8, 52),
+    Background = Color3.fromRGB(13, 13, 13),
+    Sidebar = Color3.fromRGB(19, 19, 19),
+    Panel = Color3.fromRGB(24, 24, 24),
+    Input = Color3.fromRGB(16, 16, 16),
+    Border = Color3.fromRGB(48, 48, 48),
+    Pink = Color3.fromRGB(120, 79, 151),
+    PinkLight = Color3.fromRGB(198, 174, 218),
+    Text = Color3.fromRGB(225, 225, 225),
+    Muted = Color3.fromRGB(155, 155, 155),
+    Off = Color3.fromRGB(45, 45, 45),
+    Selected = Color3.fromRGB(36, 24, 45),
 }
 
 
 local Config = {
     MenuKey = Enum.KeyCode.Delete,
-    TriggerKey = Enum.KeyCode.T,
+    TriggerKey = nil,
     Trigger = {
         Active = false,
         MaxDistDB = 500,
@@ -88,7 +88,7 @@ local Config = {
         ShowCircle = false,
         Fov = 150,
         KnockCheck = true,
-        WallCheck = false,
+        WallCheck = true,
         KnifeCheck = true,
     },
     Targeting = {
@@ -108,7 +108,7 @@ local listeningTarget = nil -- "MenuKey" or "TriggerKey"
 
 local function corner(obj, radius)
     local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, radius or 5)
+    c.CornerRadius = UDim.new(0, 0)
     c.Parent = obj
 end
 
@@ -358,7 +358,7 @@ local function UpdateAdminList()
                     player.Name .. " (" .. player.DisplayName .. ")",
                     11,
                     C.Text,
-                    Enum.Font.GothamSemibold
+                    Enum.Font.Gotham
                 )
                 nameLabel.Size = UDim2.new(1, -34, 0, 17)
                 nameLabel.Position = UDim2.new(0, 24, 0, 2)
@@ -370,7 +370,7 @@ local function UpdateAdminList()
             end
         end
         if staffCount == 0 then
-            local empty = makeLabel(_adminScroll, "No staff online.", 11, C.Muted, Enum.Font.GothamSemibold)
+            local empty = makeLabel(_adminScroll, "No staff online.", 11, C.Muted, Enum.Font.Gotham)
             empty.Size = UDim2.new(1, 0, 0, ADMIN_EMPTY_CONTENT_HEIGHT)
             empty.TextXAlignment = Enum.TextXAlignment.Center
         end
@@ -413,19 +413,27 @@ local function CreateAdminWindow()
         group.Size = UDim2.new(0, ADMIN_WINDOW_WIDTH, 0, ADMIN_WINDOW_MIN_HEIGHT)
         group.Parent = aGui
         corner(group, 7)
-        outline(group, C.Pink)
+        outline(group, C.Border)
         _adminGroup = group
         local topBar = Instance.new("Frame")
         topBar.Name = "TopBar"
-        topBar.Size = UDim2.new(1, 0, 0, 3)
+        topBar.Size = UDim2.new(1, 0, 0, 4)
         topBar.BackgroundColor3 = C.Pink
         topBar.BorderSizePixel = 0
         topBar.Parent = group
-        local logo = makeLabel(group, "◆", 22, C.PinkLight, Enum.Font.GothamBold)
+        local adminGradient = Instance.new("UIGradient")
+        adminGradient.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(90, 110, 150)),
+            ColorSequenceKeypoint.new(0.35, Color3.fromRGB(155, 95, 140)),
+            ColorSequenceKeypoint.new(0.7, Color3.fromRGB(105, 145, 105)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 150, 90))
+        })
+        adminGradient.Parent = topBar
+        local logo = makeLabel(group, "◆", 22, C.PinkLight, Enum.Font.GothamMedium)
         logo.Position = UDim2.fromOffset(12, 7)
         logo.Size = UDim2.fromOffset(34, 34)
         logo.TextXAlignment = Enum.TextXAlignment.Center
-        local aTitle = makeLabel(group, "ADMINS LIST", 14, C.PinkLight, Enum.Font.GothamBold)
+        local aTitle = makeLabel(group, "Admins List", 14, C.Text, Enum.Font.GothamMedium)
         aTitle.Position = UDim2.fromOffset(50, 14)
         aTitle.Size = UDim2.new(1, -60, 0, 20)
         local headerLine = Instance.new("Frame")
@@ -443,10 +451,10 @@ local function CreateAdminWindow()
         listBox.Parent = group
         corner(listBox, 5)
         outline(listBox, C.Border)
-        local listHeading = makeLabel(listBox, "ONLINE STAFF", 9, C.PinkLight, Enum.Font.GothamBold)
+        local listHeading = makeLabel(listBox, "Online Staff", 11, C.Text, Enum.Font.GothamMedium)
         listHeading.Position = UDim2.fromOffset(10, 0)
         listHeading.Size = UDim2.new(1, -70, 0, ADMIN_LIST_HEADER)
-        _adminCountLabel = makeLabel(listBox, "0", 9, C.Muted, Enum.Font.GothamBold)
+        _adminCountLabel = makeLabel(listBox, "0", 11, C.Muted, Enum.Font.GothamMedium)
         _adminCountLabel.AnchorPoint = Vector2.new(1, 0)
         _adminCountLabel.Position = UDim2.new(1, -10, 0, 0)
         _adminCountLabel.Size = UDim2.fromOffset(48, ADMIN_LIST_HEADER)
@@ -514,11 +522,11 @@ main.Size = UDim2.fromOffset(600, 600)
 main.Position = UDim2.fromScale(0.5, 0.5)
 main.BackgroundColor3 = C.Background
 main.BorderSizePixel = 0
-main.ClipsDescendants = true
+main.ClipsDescendants = false
 main.Parent = gui
 
 corner(main, 7)
-outline(main, C.Pink)
+outline(main, C.Border)
 
 local uiScale = Instance.new("UIScale")
 uiScale.Parent = main
@@ -527,7 +535,7 @@ local function updateScale()
     local camera = workspace.CurrentCamera
     if not camera then return end
     local viewport = camera.ViewportSize
-    uiScale.Scale = math.min(1, (viewport.X - 24) / 600, (viewport.Y - 24) / 600)
+    uiScale.Scale = math.min(1, (viewport.X - 24) / 600, (viewport.Y - 48) / 624)
 end
 
 updateScale()
@@ -537,14 +545,25 @@ if workspace.CurrentCamera then
 end
 
 local top = Instance.new("Frame")
-top.Size = UDim2.new(1, 0, 0, 3)
-top.BackgroundColor3 = C.Pink
+top.Size = UDim2.new(1, 0, 0, 14)
+top.Active = true
+top.ZIndex = 5
+top.BackgroundColor3 = C.Border
 top.BorderSizePixel = 0
 top.Parent = main
+local topGradient = Instance.new("UIGradient")
+topGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(90, 110, 150)),
+    ColorSequenceKeypoint.new(0.35, Color3.fromRGB(155, 95, 140)),
+    ColorSequenceKeypoint.new(0.7, Color3.fromRGB(105, 145, 105)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 150, 90))
+})
+topGradient.Parent = top
+
 
 local sidebar = Instance.new("Frame")
-sidebar.Position = UDim2.fromOffset(0, 3)
-sidebar.Size = UDim2.new(0, 72, 1, -3)
+sidebar.Position = UDim2.fromOffset(0, 14)
+sidebar.Size = UDim2.new(0, 72, 1, -14)
 sidebar.BackgroundColor3 = C.Sidebar
 sidebar.BorderSizePixel = 0
 sidebar.Parent = main
@@ -556,35 +575,43 @@ sideLine.BackgroundColor3 = C.Border
 sideLine.BorderSizePixel = 0
 sideLine.Parent = sidebar
 
-local logo = makeLabel(sidebar, "◆", 24, C.PinkLight, Enum.Font.GothamBold)
+local logo = makeLabel(sidebar, "x", 24, C.Text, Enum.Font.GothamMedium)
+logo.Visible = false
 logo.Size = UDim2.new(1, 0, 0, 58)
 logo.TextXAlignment = Enum.TextXAlignment.Center
 
 local navHolder = Instance.new("Frame")
-navHolder.Position = UDim2.fromOffset(8, 70)
-navHolder.Size = UDim2.new(1, -16, 1, -80)
+navHolder.Position = UDim2.fromOffset(4, 8)
+navHolder.Size = UDim2.new(1, -8, 1, -16)
 navHolder.BackgroundTransparency = 1
 navHolder.Parent = sidebar
 
 local navLayout = Instance.new("UIListLayout")
-navLayout.Padding = UDim.new(0, 8)
+navLayout.Padding = UDim.new(0, 3)
 navLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 navLayout.SortOrder = Enum.SortOrder.LayoutOrder
 navLayout.Parent = navHolder
 
 local content = Instance.new("Frame")
-content.Position = UDim2.fromOffset(88, 18)
-content.Size = UDim2.new(1, -104, 1, -34)
+content.Position = UDim2.fromOffset(88, 30)
+content.Size = UDim2.new(1, -104, 1, -44)
 content.BackgroundTransparency = 1
 content.Parent = main
 
-local title = makeLabel(content, "WEAPONS", 17, C.PinkLight, Enum.Font.GothamBold)
+local title = makeLabel(content, "WEAPONS", 15, C.Text, Enum.Font.GothamMedium)
 title.Position = UDim2.fromOffset(0, 0)
 title.Size = UDim2.new(1, 0, 0, 25)
+title.Visible = false
+
+-- Gradient title / drag handle
+local scriptLogo = makeLabel(top, "xastra", 10, C.Text, Enum.Font.GothamMedium)
+scriptLogo.Size = UDim2.fromScale(1, 1)
+scriptLogo.TextXAlignment = Enum.TextXAlignment.Center
+scriptLogo.ZIndex = 6
 
 local pageArea = Instance.new("Frame")
-pageArea.Position = UDim2.fromOffset(0, 34)
-pageArea.Size = UDim2.new(1, 0, 1, -34)
+pageArea.Position = UDim2.fromOffset(0, 0)
+pageArea.Size = UDim2.new(1, 0, 1, 0)
 pageArea.BackgroundTransparency = 1
 pageArea.Parent = content
 
@@ -628,28 +655,43 @@ end
 
 local function makeSection(parent, name, height)
     local box = Instance.new("Frame")
-    box.Size = UDim2.new(1, 0, 0, height)
+    box.Size = UDim2.new(1, 0, 1, 0)
     box.BackgroundColor3 = C.Panel
     box.BorderSizePixel = 0
     box.Parent = parent
 
-    corner(box, 5)
-    outline(box)
-
-    local heading = makeLabel(box, string.upper(name), 11, C.PinkLight, Enum.Font.GothamBold)
-    heading.Position = UDim2.fromOffset(11, 5)
-    heading.Size = UDim2.new(1, -22, 0, 20)
-
-    local line = Instance.new("Frame")
-    line.Position = UDim2.fromOffset(10, 27)
-    line.Size = UDim2.new(1, -20, 0, 1)
-    line.BackgroundColor3 = C.Border
-    line.BorderSizePixel = 0
-    line.Parent = box
+    corner(box, 0)
+    -- Draw a single frame, with an actual gap in its top edge for the caption.
+    -- No opaque caption background: it must not cover the surrounding panel.
+    local TextService = game:GetService("TextService")
+    local textWidth = math.ceil(TextService:GetTextSize(name, 13, Enum.Font.GothamMedium, Vector2.new(1000, 20)).X)
+    local function edge(pos, size)
+        local line = Instance.new("Frame")
+        line.BorderSizePixel = 0
+        line.BackgroundColor3 = C.Border
+        line.Position = pos
+        line.Size = size
+        line.ZIndex = box.ZIndex + 1
+        line.Parent = box
+    end
+    local left = 8
+    local right = left + textWidth + 6
+    edge(UDim2.fromOffset(0, 0), UDim2.fromOffset(left, 1))
+    edge(UDim2.fromOffset(right, 0), UDim2.new(1, -right, 0, 1))
+    edge(UDim2.fromOffset(0, 0), UDim2.new(0, 1, 1, 0))
+    edge(UDim2.new(1, -1, 0, 0), UDim2.new(0, 1, 1, 0))
+    edge(UDim2.new(0, 0, 1, -1), UDim2.new(1, 0, 0, 1))
+    local heading = makeLabel(box, name, 13, C.Text, Enum.Font.GothamMedium)
+    heading.BackgroundTransparency = 1
+    heading.BorderSizePixel = 0
+    heading.Position = UDim2.fromOffset(left + 3, -8)
+    heading.Size = UDim2.fromOffset(textWidth, 16)
+    heading.ZIndex = box.ZIndex + 2
+    heading.TextXAlignment = Enum.TextXAlignment.Left
 
     local scroll = Instance.new("ScrollingFrame")
-    scroll.Position = UDim2.fromOffset(8, 32)
-    scroll.Size = UDim2.new(1, -16, 1, -39)
+    scroll.Position = UDim2.fromOffset(8, 12)
+    scroll.Size = UDim2.new(1, -16, 1, -20)
     scroll.BackgroundTransparency = 1
     scroll.BorderSizePixel = 0
     scroll.ScrollBarThickness = 3
@@ -677,25 +719,25 @@ local function makeToggle(parent, id, labelText, default, onChange)
     row.Parent = parent
 
     local square = Instance.new("Frame")
-    square.Position = UDim2.fromOffset(5, 6)
-    square.Size = UDim2.fromOffset(12, 12)
+    square.Position = UDim2.fromOffset(5, 7)
+    square.Size = UDim2.fromOffset(11, 11)
     square.BackgroundColor3 = currentVal and C.Pink or C.Off
     square.BorderSizePixel = 0
     square.Parent = row
     corner(square, 2)
 
-    local check = makeLabel(square, currentVal and "✓" or "", 10, Color3.new(1, 1, 1), Enum.Font.GothamBold)
+    local check = makeLabel(square, "", 10, Color3.new(1, 1, 1), Enum.Font.GothamMedium)
     check.Size = UDim2.fromScale(1, 1)
     check.TextXAlignment = Enum.TextXAlignment.Center
 
-    local txt = makeLabel(row, labelText, 11, currentVal and C.Text or C.Muted)
-    txt.Position = UDim2.fromOffset(25, 0)
-    txt.Size = UDim2.new(1, -30, 1, 0)
+    local txt = makeLabel(row, labelText, 14, currentVal and C.Text or C.Muted)
+    txt.Position = UDim2.fromOffset(23, 0)
+    txt.Size = UDim2.new(1, -26, 1, 0)
 
     local function setValue(value, silent)
         currentVal = value
         square.BackgroundColor3 = value and C.Pink or C.Off
-        check.Text = value and "✓" or ""
+        check.Text = ""
         txt.TextColor3 = value and C.Text or C.Muted
         if not silent and onChange then
             onChange(value)
@@ -715,33 +757,34 @@ local function makeSlider(parent, id, labelText, min, max, default, suffix, onCh
     suffix = suffix or ""
 
     local wrap = Instance.new("Frame")
-    wrap.Size = UDim2.new(1, -4, 0, 44)
+    wrap.Size = UDim2.new(1, -4, 0, 48)
     wrap.BackgroundTransparency = 1
     wrap.Parent = parent
 
-    local txt = makeLabel(wrap, labelText, 10, C.Text)
+    local txt = makeLabel(wrap, labelText, 13, C.Text)
     txt.Position = UDim2.fromOffset(3, 0)
-    txt.Size = UDim2.new(1, -55, 0, 18)
+    txt.Size = UDim2.new(1, -6, 0, 18)
 
-    local valueText = makeLabel(wrap, tostring(default) .. suffix, 10, C.PinkLight)
-    valueText.Position = UDim2.new(1, -50, 0, 0)
-    valueText.Size = UDim2.fromOffset(47, 18)
-    valueText.TextXAlignment = Enum.TextXAlignment.Right
+    local valueText = makeLabel(wrap, tostring(default) .. suffix, 12, C.PinkLight)
+    valueText.Position = UDim2.fromOffset(3, 26)
+    valueText.Size = UDim2.fromOffset(48, 16)
+    valueText.TextXAlignment = Enum.TextXAlignment.Center
+    valueText.ZIndex = 3
 
     local bar = Instance.new("Frame")
-    bar.Position = UDim2.fromOffset(3, 24)
-    bar.Size = UDim2.new(1, -6, 0, 6)
+    bar.Position = UDim2.fromOffset(3, 19)
+    bar.Size = UDim2.new(1, -6, 0, 5)
     bar.BackgroundColor3 = C.Off
     bar.BorderSizePixel = 0
     bar.Parent = wrap
-    corner(bar, 5)
+    
 
     local fill = Instance.new("Frame")
     fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
     fill.BackgroundColor3 = C.Pink
     fill.BorderSizePixel = 0
     fill.Parent = bar
-    corner(fill, 5)
+    
 
     local dragging = false
 
@@ -750,11 +793,13 @@ local function makeSlider(parent, id, labelText, min, max, default, suffix, onCh
         local ratio = (val - min) / (max - min)
         fill.Size = UDim2.new(ratio, 0, 1, 0)
         valueText.Text = tostring(val) .. suffix
+        valueText.Position = UDim2.new(ratio, -48 * ratio + 3, 0, 26)
         if not silent and onChange then
             onChange(val)
         end
     end
 
+    applyValue(default, true)
     sliderSetters[id] = applyValue
 
     local function setFromX(x)
@@ -790,7 +835,7 @@ local function makeButton(parent, text, onClick)
     btn.Text = text
     btn.TextColor3 = C.Text
     btn.TextSize = 11
-    btn.Font = Enum.Font.GothamBold
+    btn.Font = Enum.Font.GothamMedium
     btn.AutoButtonColor = false
     btn.Parent = parent
     corner(btn, 4)
@@ -810,7 +855,7 @@ local function makeKeybind(parent, id, labelText, defaultKey)
     lbl.Size = UDim2.new(1, -4, 0, 16)
 
     local btn
-    btn = makeButton(parent, "Bind: " .. defaultKey.Name, function()
+    btn = makeButton(parent, "Bind: " .. (defaultKey and defaultKey.Name or "None"), function()
         listeningTarget = id
         btn.Text = "Press any key..."
         btn.TextColor3 = C.PinkLight
@@ -819,8 +864,10 @@ local function makeKeybind(parent, id, labelText, defaultKey)
     keybindSetters[id] = function(newKey)
         if newKey then
             btn.Text = "Bind: " .. newKey.Name
-            btn.TextColor3 = C.Text
+        else
+            btn.Text = "Bind: None"
         end
+        btn.TextColor3 = C.Text
     end
 
     return btn
@@ -859,7 +906,7 @@ end)
 makeSlider(triggerSec, "Trigger_MaxDistRev", "Rev Max Distance", 10, 500, Config.Trigger.MaxDistRev, " st", function(v)
     Config.Trigger.MaxDistRev = v
 end)
-makeSlider(triggerSec, "Trigger_Delay", "Delay", 10, 500, math.floor(Config.Trigger.Delay * 1000), " ms", function(v)
+makeSlider(triggerSec, "Trigger_Delay", "Delay", 0, 500, math.floor(Config.Trigger.Delay * 1000), " ms", function(v)
     Config.Trigger.Delay = v / 1000
 end)
 makeToggle(triggerSec, "Trigger_WallCheck", "Wall Check", Config.Trigger.WallCheck, function(v)
@@ -908,7 +955,7 @@ local playersSec = makeSection(eCol2, "Players", 420)
 makeToggle(playersSec, "Players_TargetAll", "Target All", Config.Targeting.TargetAll, function(v)
     Config.Targeting.TargetAll = v
 end)
-local playerHeader = makeLabel(playersSec, "SERVER PLAYERS:", 9, C.PinkLight, Enum.Font.GothamBold)
+local playerHeader = makeLabel(playersSec, "SERVER PLAYERS:", 9, C.PinkLight, Enum.Font.GothamMedium)
 playerHeader.Size = UDim2.new(1, -4, 0, 18)
 local SpectateTarget = nil
 local AimTracks = {}
@@ -991,7 +1038,7 @@ local function RefreshPlayers()
             nameBtn.Text = "  " .. plr.DisplayName
             nameBtn.TextColor3 = C.Text
             nameBtn.TextSize = 10
-            nameBtn.Font = Enum.Font.GothamBold
+            nameBtn.Font = Enum.Font.GothamMedium
             nameBtn.TextXAlignment = Enum.TextXAlignment.Left
             nameBtn.TextTruncate = Enum.TextTruncate.AtEnd
             nameBtn.Parent = row
@@ -1252,14 +1299,14 @@ local function BuildConfigData()
         end
     end
     return {
-        Version = 2,
+        Version = 4,
         MenuKey = tostring(Config.MenuKey),
-        TriggerKey = tostring(Config.TriggerKey),
+        TriggerKey = Config.TriggerKey and tostring(Config.TriggerKey) or nil,
         Trigger = {
             Active = Config.Trigger.Active == true,
             MaxDistDB = ClampNumber(Config.Trigger.MaxDistDB, 10, 500, 500),
             MaxDistRev = ClampNumber(Config.Trigger.MaxDistRev, 10, 500, 500),
-            Delay = ClampNumber(Config.Trigger.Delay, 0.01, 0.5, 0.08),
+            Delay = ClampNumber(Config.Trigger.Delay, 0, 0.5, 0.08),
             WallCheck = Config.Trigger.WallCheck == true,
             KnifeCheck = Config.Trigger.KnifeCheck == true,
             KnockCheck = Config.Trigger.KnockCheck == true,
@@ -1300,14 +1347,18 @@ end
 local function ApplyConfigData(data)
     if type(data) ~= "table" then return false end
     Config.MenuKey = ParseKeyCode(data.MenuKey, Config.MenuKey)
-    Config.TriggerKey = ParseKeyCode(data.TriggerKey, Config.TriggerKey)
+    if data.TriggerKey ~= nil then
+        Config.TriggerKey = ParseKeyCode(data.TriggerKey, nil)
+    else
+        Config.TriggerKey = nil
+    end
 
     local trig = type(data.Trigger) == "table" and data.Trigger or nil
     if trig then
         Config.Trigger.Active = AsBool(trig.Active, Config.Trigger.Active)
         Config.Trigger.MaxDistDB = ClampNumber(trig.MaxDistDB, 10, 500, Config.Trigger.MaxDistDB)
         Config.Trigger.MaxDistRev = ClampNumber(trig.MaxDistRev, 10, 500, Config.Trigger.MaxDistRev)
-        Config.Trigger.Delay = ClampNumber(trig.Delay, 0.01, 0.5, Config.Trigger.Delay)
+        Config.Trigger.Delay = ClampNumber(trig.Delay, 0, 0.5, Config.Trigger.Delay)
         Config.Trigger.WallCheck = AsBool(trig.WallCheck, Config.Trigger.WallCheck)
         Config.Trigger.KnifeCheck = AsBool(trig.KnifeCheck, Config.Trigger.KnifeCheck)
         Config.Trigger.KnockCheck = AsBool(trig.KnockCheck, Config.Trigger.KnockCheck)
@@ -1414,7 +1465,7 @@ local function RefreshConfigs()
         itemBtn.Text = "  " .. fn
         itemBtn.TextColor3 = isSel and Color3.new(1, 1, 1) or C.Text
         itemBtn.TextSize = 11
-        itemBtn.Font = Enum.Font.GothamBold
+        itemBtn.Font = Enum.Font.GothamMedium
         itemBtn.TextXAlignment = Enum.TextXAlignment.Left
         itemBtn.TextTruncate = Enum.TextTruncate.AtEnd
         itemBtn.AutoButtonColor = false
@@ -1491,19 +1542,19 @@ for index, item in ipairs(navData) do
     local button = Instance.new("ImageButton")
     button.Name = item.name .. "Button"
     button.LayoutOrder = index
-    button.Size = UDim2.new(1, 0, 0, 42)
+    button.Size = UDim2.new(1, 0, 0, 64)
     button.BackgroundColor3 = C.Sidebar
     button.BorderSizePixel = 0
     button.Image = ""
     button.AutoButtonColor = false
     button.Parent = navHolder
-    corner(button, 5)
+    corner(button, 0)
     local iconImage = Instance.new("ImageLabel")
     iconImage.Name = "Icon"
     iconImage.BackgroundTransparency = 1
     iconImage.AnchorPoint = Vector2.new(0.5, 0.5)
     iconImage.Position = UDim2.fromScale(0.5, 0.5)
-    iconImage.Size = UDim2.fromOffset(25, 25)
+    iconImage.Size = UDim2.fromOffset(34, 34)
     iconImage.Image = item.icon
     iconImage.ImageColor3 = Color3.fromRGB(255, 255, 255)
     iconImage.ScaleType = Enum.ScaleType.Fit
@@ -1516,7 +1567,7 @@ for index, item in ipairs(navData) do
     fallback.Text = item.fallback
     fallback.TextColor3 = C.PinkLight
     fallback.TextSize = 17
-    fallback.Font = Enum.Font.GothamBold
+    fallback.Font = Enum.Font.GothamMedium
     fallback.TextXAlignment = Enum.TextXAlignment.Center
     fallback.Visible = false
     fallback.ZIndex = button.ZIndex + 2
@@ -1528,8 +1579,8 @@ for index, item in ipairs(navData) do
     end)
     local activeBar = Instance.new("Frame")
     activeBar.Name = "ActiveBar"
-    activeBar.Size = UDim2.new(0, 3, 0.65, 0)
-    activeBar.Position = UDim2.new(0, 0, 0.175, 0)
+    activeBar.Size = UDim2.new(0, 1, 1, 0)
+    activeBar.Position = UDim2.new(0, 0, 0, 0)
     activeBar.BackgroundColor3 = C.Pink
     activeBar.BorderSizePixel = 0
     activeBar.Visible = false
@@ -1547,7 +1598,7 @@ local function beginDrag(input)
     dragStart = input.Position
     startPosition = main.Position
 end
-title.InputBegan:Connect(beginDrag)
+top.InputBegan:Connect(beginDrag)
 UIS.InputChanged:Connect(function(input)
     if not dragging or input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
     local delta = input.Position - dragStart
@@ -1565,6 +1616,8 @@ end)
 UIS.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
 end)
+
+-- ====================== GAMEPLAY HELPERS ======================
 local function saFlagValueActive(flag)
     if not flag then return false end
     local ok, val = pcall(function() return flag.Value end)
@@ -1577,6 +1630,7 @@ local function saFlagValueActive(flag)
     end
     return false
 end
+
 local function saCharMarkerActive(flag)
     if not flag then return false end
     local ok, val = pcall(function() return flag.Value end)
@@ -1590,6 +1644,7 @@ local function saCharMarkerActive(flag)
     end
     return true
 end
+
 local function IsPlayerAlive(plr)
     if not plr or not plr.Character then return false end
     local char = plr.Character
@@ -1618,10 +1673,47 @@ local function IsPlayerAlive(plr)
     if hum.WalkSpeed == 0 then return false end
     return true
 end
+
+local function IsLocalPlayerAlive()
+    local char = LocalPlayer.Character
+    if not char then return false end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return false end
+    local okState, state = pcall(function() return hum:GetState() end)
+    if okState and (state == Enum.HumanoidStateType.Dead or state == Enum.HumanoidStateType.Physics) then
+        return false
+    end
+    return true
+end
+
 local function IsTargeted(plr)
     if Config.Targeting.TargetAll then return true end
     return Config.Targeting.Selected[plr.Name] == true
 end
+
+local function GetCamera()
+    return workspace.CurrentCamera
+end
+
+local function GetGuiInset()
+    local ok, inset = pcall(function() return GuiService:GetGuiInset() end)
+    if ok and typeof(inset) == "Vector2" then return inset end
+    return Vector2.new(0, 0)
+end
+
+local function IsHoldingKnife()
+    local char = LocalPlayer.Character
+    if not char then return false end
+    local tool = char:FindFirstChildOfClass("Tool")
+    if not tool then return false end
+    local n = string.lower(tool.Name)
+    return string.find(n, "knife", 1, true) ~= nil
+        or string.find(n, "blade", 1, true) ~= nil
+        or string.find(n, "melee", 1, true) ~= nil
+        or string.find(n, "нож", 1, true) ~= nil
+end
+
+-- ====================== SILENT AIM (CORE, from file 2) ======================
 local SILENT_FOV_RADIUS = 150
 local SILENT_MAX_DISTANCE = 1000
 
@@ -1632,15 +1724,6 @@ local SilentHoldingKnife = false
 local SilentDisposed = false
 local SilentFovCircle = nil
 local SilentFovCircleFailed = false
-
-local function SilentIsHoldingKnife()
-    local char = LocalPlayer.Character
-    if not char then return false end
-    local tool = char:FindFirstChildOfClass("Tool")
-    if not tool then return false end
-    local name = string.lower(tool.Name)
-    return string.find(name, "knife", 1, true) ~= nil
-end
 
 local function SilentAimActive()
     if SilentDisposed then return false end
@@ -1657,7 +1740,8 @@ local function CameraCFrame(cam)
     return CFrame.new()
 end
 
-local SILENT_SCORE_PARTS = {
+-- Хитбоксы тела ровно те, что у игры (R15 и R6): голова, торс, руки, ноги.
+local SILENT_BODY_PARTS = {
     "Head", "UpperTorso", "LowerTorso", "Torso", "HumanoidRootPart",
     "LeftUpperArm", "LeftLowerArm", "LeftHand",
     "RightUpperArm", "RightLowerArm", "RightHand",
@@ -1666,24 +1750,14 @@ local SILENT_SCORE_PARTS = {
     "Left Arm", "Right Arm", "Left Leg", "Right Leg",
 }
 
-local function GetSilentAimParts(char)
-    if not char then return nil end
-    local parts = {}
-    for _, name in ipairs(SILENT_SCORE_PARTS) do
-        local part = char:FindFirstChild(name)
-        if part and part:IsA("BasePart") then
-            table.insert(parts, part)
-        end
-    end
-    if #parts == 0 then return nil end
-    return parts
-end
+local SilentScorePartsCache = setmetatable({}, { __mode = "k" })
 
--- Для наведения хватает трёх опорных точек (голова / грудь / корень): это в
--- 5-6 раз меньше WorldToViewportPoint за кадр, чем перебор всех конечностей,
--- а силуэт всё равно накрыт целиком.
 local function GetSilentAimScoreParts(char)
     if not char then return nil end
+    local cached = SilentScorePartsCache[char]
+    if cached and cached[1] and cached[1].Parent == char then
+        return cached
+    end
     local list = {}
     local head = char:FindFirstChild("Head")
     local chest = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
@@ -1691,7 +1765,14 @@ local function GetSilentAimScoreParts(char)
     if head and head:IsA("BasePart") then table.insert(list, head) end
     if chest and chest:IsA("BasePart") then table.insert(list, chest) end
     if root and root:IsA("BasePart") then table.insert(list, root) end
+    for _, name in ipairs(SILENT_BODY_PARTS) do
+        local part = char:FindFirstChild(name)
+        if part and part:IsA("BasePart") and part ~= head and part ~= chest and part ~= root then
+            table.insert(list, part)
+        end
+    end
     if #list == 0 then return nil end
+    SilentScorePartsCache[char] = list
     return list
 end
 
@@ -1771,35 +1852,55 @@ local function RefineSilentAimPart(char, wallCheck, camPos, muzzlePos, weaponRan
     return visible[1]
 end
 
-local function GetSilentAimModelScore(cam, parts, mouseLoc, inset)
-    local bestScore, bestScreen = math.huge, nil
+-- Distance from the cursor to the projected screen-space box of every body
+-- hitbox. 0 means the cursor is inside the hitbox. A hitbox that only partially
+-- enters the Silent Aim circle gets gap <= fov and is therefore a valid target.
+local function GetSilentAimModelScore(cam, parts, mouseLoc, inset, camCF, projScale)
+    local right, up = camCF.RightVector, camCF.UpVector
+    local bestGap, bestCenter = math.huge, math.huge
+    local bestScreen = nil
     for _, part in ipairs(parts) do
-        local screenPos, onScreen = cam:WorldToViewportPoint(part.Position)
-        if onScreen and screenPos.Z > 0 then
-            local screenXY = Vector2.new(screenPos.X + inset.X, screenPos.Y + inset.Y)
-            local score = (screenXY - mouseLoc).Magnitude
-            if score < bestScore then
-                bestScore = score
-                bestScreen = Vector2.new(screenPos.X, screenPos.Y)
+        if part.Parent then
+            local screenPos, onScreen = cam:WorldToViewportPoint(part.Position)
+            if onScreen and screenPos.Z > 0 then
+                local partCF = part.CFrame
+                local size = part.Size
+                local hx, hy, hz = size.X * 0.5, size.Y * 0.5, size.Z * 0.5
+                local xAxis, yAxis, zAxis = partCF.RightVector, partCF.UpVector, partCF.LookVector
+                local supportX = math.abs(right:Dot(xAxis)) * hx
+                    + math.abs(right:Dot(yAxis)) * hy
+                    + math.abs(right:Dot(zAxis)) * hz
+                local supportY = math.abs(up:Dot(xAxis)) * hx
+                    + math.abs(up:Dot(yAxis)) * hy
+                    + math.abs(up:Dot(zAxis)) * hz
+                local invDepth = projScale / math.max(screenPos.Z, 0.1)
+                local rx, ry = supportX * invDepth, supportY * invDepth
+                local sx, sy = screenPos.X + inset.X, screenPos.Y + inset.Y
+                local dx = math.max(math.abs(sx - mouseLoc.X) - rx, 0)
+                local dy = math.max(math.abs(sy - mouseLoc.Y) - ry, 0)
+                local gap = math.sqrt(dx * dx + dy * dy)
+                local cdx, cdy = sx - mouseLoc.X, sy - mouseLoc.Y
+                local center = math.sqrt(cdx * cdx + cdy * cdy)
+                if gap < bestGap - 0.5 or (math.abs(gap - bestGap) <= 0.5 and center < bestCenter) then
+                    bestGap = gap
+                    bestCenter = center
+                    bestScreen = Vector2.new(screenPos.X, screenPos.Y)
+                end
             end
         end
     end
-    if bestScreen == nil then return nil, nil end
-    return bestScore, bestScreen
-end
-
-local function GetGuiInset()
-    local ok, inset = pcall(function() return GuiService:GetGuiInset() end)
-    if ok and typeof(inset) == "Vector2" then return inset end
-    return Vector2.new(0, 0)
+    if bestScreen == nil then return nil, nil, nil end
+    return bestGap, bestScreen, bestCenter
 end
 
 -- Range and muzzle the game's own gun client uses for Trace, so Silent Aim
 -- never picks a target the bullet cannot reach.
-local function GetEquippedGunInfo()
-    local char = LocalPlayer.Character
-    local tool = char and char:FindFirstChildOfClass("Tool")
-    if not tool then return nil, nil end
+local function GetEquippedGunRange(tool)
+    if not tool then
+        local char = LocalPlayer.Character
+        tool = char and char:FindFirstChildOfClass("Tool")
+    end
+    if not tool then return nil end
 
     local range = nil
     local rangeValue = tool:FindFirstChild("Range")
@@ -1812,6 +1913,14 @@ local function GetEquippedGunInfo()
         range = math.max(range or 0, 5000)
     end
     if range and range <= 0 then range = nil end
+    return range
+end
+
+local function GetEquippedGunInfo()
+    local char = LocalPlayer.Character
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if not tool then return nil, nil end
+    local range = GetEquippedGunRange(tool)
 
     local muzzle = nil
     local def = tool:FindFirstChild("Default")
@@ -1824,12 +1933,8 @@ local function GetEquippedGunInfo()
     if not muzzle then
         local handle = tool:FindFirstChild("Handle")
         if handle and handle:IsA("BasePart") then
-            local ok, p = pcall(function() return (handle.CFrame * CFrame.new(-1, 0.4, 0)).Position end)
-            if ok and typeof(p) == "Vector3" then
-                muzzle = p
-            else
-                muzzle = handle.Position
-            end
+            local handleCF = handle.CFrame
+            muzzle = (handleCF * CFrame.new(-1, 0.4, 0)).Position
         end
     end
     if not muzzle then
@@ -1859,14 +1964,14 @@ local function GetSilentAimTarget()
     end
 
     local now = os.clock()
-    if now - SilentAimCache.Clock < 0.016 then
+    if now - SilentAimCache.Clock < 0.022 then
         return SilentAimCache.Part
     end
     SilentAimCache.Clock = now
 
     ResetSilentAimCache()
 
-    local cam = workspace.CurrentCamera
+    local cam = GetCamera()
     if not cam then return nil end
 
     local cfg = Config.SilentAim
@@ -1875,14 +1980,20 @@ local function GetSilentAimTarget()
     local fov = tonumber(cfg.Fov) or SILENT_FOV_RADIUS
     local knockCheck = cfg.KnockCheck == true
     local wallCheck = cfg.WallCheck == true
-    local camPos = CameraCFrame(cam).Position
+    local camCFrame = CameraCFrame(cam)
+    local camPos = camCFrame.Position
     local weaponRange, muzzlePos = GetEquippedGunInfo()
+    local viewport = cam.ViewportSize
+    local halfFov = math.rad(tonumber(cam.FieldOfView) or 70) * 0.5
+    local projScale = math.max(viewport.Y, 1) / (2 * math.max(math.tan(halfFov), 0.05))
 
     local candidates = {}
     local lockedEntry = nil
 
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr == LocalPlayer then continue end
+        -- Silent Aim работает только по игрокам, отмеченным в списке Players
+        -- (или по всем, если включён тумблер Target All Players).
         if not IsTargeted(plr) then continue end
 
         local char = plr.Character
@@ -1892,13 +2003,24 @@ local function GetSilentAimTarget()
         if hum:GetState() == Enum.HumanoidStateType.Dead then continue end
         if knockCheck and not IsPlayerAlive(plr) then continue end
 
+        -- Дешёвый отсев до перебора хитбоксов: корень модели должен быть на
+        -- экране и рядом с курсором (радиус круга + запас на рост/конечности).
+        local rootPart = char:FindFirstChild("HumanoidRootPart")
+        if rootPart then
+            local rp, rOnScreen = cam:WorldToViewportPoint(rootPart.Position)
+            if not rOnScreen or rp.Z <= 0 then continue end
+            local rootXY = Vector2.new(rp.X + inset.X, rp.Y + inset.Y)
+            if (rootXY - mouseLoc).Magnitude > fov + 360 then continue end
+        end
+
         local parts = GetSilentAimScoreParts(char)
         if not parts then continue end
 
-        -- Model-wide score: distance from the cursor to the closest body part,
-        -- so the whole character is the target, not only its head.
-        local score, screenPos = GetSilentAimModelScore(cam, parts, mouseLoc, inset)
-        if not score or score > fov then continue end
+        -- Model-wide score: distance from cursor to the closest projected body
+        -- hitbox rectangle (0 when cursor is inside the hitbox). Any hitbox that
+        -- even partially enters the circle has gap <= fov.
+        local gap, screenPos, centerDist = GetSilentAimModelScore(cam, parts, mouseLoc, inset, camCFrame, projScale)
+        if not gap or gap > fov then continue end
 
         local aimPart = GetSilentAimScanPart(char, wallCheck, camPos)
         if not aimPart or not IsSilentAimPartInRange(aimPart, weaponRange, muzzlePos, camPos) then continue end
@@ -1907,7 +2029,9 @@ local function GetSilentAimTarget()
             Player = plr,
             Char = char,
             Part = aimPart,
-            Score = score,
+            Score = gap,
+            Gap = gap,
+            CenterDist = centerDist or math.huge,
             ScreenPos = screenPos,
         }
         table.insert(candidates, entry)
@@ -1917,17 +2041,19 @@ local function GetSilentAimTarget()
     end
 
     if #candidates == 0 then
+        -- Цель сняли с выбора в списке Players — лок сбрасываем сразу.
+        if SilentLock.Player and not IsTargeted(SilentLock.Player) then
+            SilentLock.Char = nil
+            SilentLock.Player = nil
+            SilentLock.Part = nil
+            SilentLock.Until = 0
+        end
         -- Мягкий удержание лока: если цель только что вышла из круга (или на
         -- кадр пропала из кадра), ещё 0.3 с стреляем в неё, а не сбрасываем.
         local gracePart = SilentLock.Part
         if SilentLock.Char and gracePart and gracePart.Parent and now < (SilentLock.Until or 0) then
-            local lockedPlr = SilentLock.Player
-            if not lockedPlr then
-                local okLookup, found = pcall(function() return Players:GetPlayerFromCharacter(SilentLock.Char) end)
-                lockedPlr = okLookup and found or nil
-            end
             local hum = SilentLock.Char:FindFirstChildOfClass("Humanoid")
-            local keep = lockedPlr ~= nil and IsTargeted(lockedPlr) and hum ~= nil and hum.Health > 0
+            local keep = hum ~= nil and hum.Health > 0
             if keep and wallCheck then
                 keep = SilentAimHasLineOfSightFrom(camPos, gracePart)
             end
@@ -1946,28 +2072,32 @@ local function GetSilentAimTarget()
         return nil
     end
 
+    local function betterCandidate(a, b)
+        if not b then return true end
+        if math.abs(a.Gap - b.Gap) > 0.75 then return a.Gap < b.Gap end
+        return a.CenterDist < b.CenterDist
+    end
+
     local chosen = nil
     if lockedEntry then
-        -- Sticky lock: keep the current target while its model stays inside the
-        -- circle; switch only when another model is clearly under the cursor.
+        -- Минимальная инерция лока: текущая цель удерживается, пока она
+        -- реально в круге, но любая цель, чей хитбокс вошёл в круг заметно
+        -- глубже (или под курсором), перехватывает лок сразу.
         chosen = lockedEntry
-        local switchMargin = math.clamp(fov * 0.3, 30, 60)
-        local innerFov = fov * 0.45
-        local bestChallenger = nil
         for _, c in ipairs(candidates) do
-            if c ~= lockedEntry and c.Score <= innerFov then
-                local muchCloser = c.Score < lockedEntry.Score - switchMargin
-                local directlyUnderCursor = c.Score < lockedEntry.Score * 0.4
-                if (muchCloser or directlyUnderCursor)
-                    and (not bestChallenger or c.Score < bestChallenger.Score) then
-                    bestChallenger = c
+            if c ~= lockedEntry then
+                local gapImprovement = lockedEntry.Gap - c.Gap
+                local centerImprovement = lockedEntry.CenterDist - c.CenterDist
+                local shouldSwitch = gapImprovement > 3
+                    or (gapImprovement >= -1 and centerImprovement > 8)
+                if shouldSwitch and betterCandidate(c, chosen) then
+                    chosen = c
                 end
             end
         end
-        if bestChallenger then chosen = bestChallenger end
     else
         for _, c in ipairs(candidates) do
-            if not chosen or c.Score < chosen.Score then chosen = c end
+            if betterCandidate(c, chosen) then chosen = c end
         end
     end
 
@@ -1996,11 +2126,11 @@ local function GetSilentAimAimPoint()
     return point
 end
 
--- Silent Aim bridge: the game's own gun modules ask the aim helper where the
--- shot should go. While Silent Aim is active and a target is cached inside the
--- cursor circle, these helpers return the direction to that target; otherwise
--- the original functions run unchanged. No metamethod / namecall hooks are
--- installed.
+-- Silent Aim bridge: the games' own gun modules ask the aim helper where the
+-- shot should go (GunHandler.GetAim in ZHD, GunModule.getAim in Boom FFA).
+-- While Silent Aim is active and a target is cached inside the cursor circle,
+-- these helpers return the direction to that target; otherwise the original
+-- functions run unchanged. No metamethod / namecall hooks are installed.
 local function AddSilentBridge(label, moduleRef, kind)
     local ok, mod = pcall(require, moduleRef)
     if not ok or type(mod) ~= "table" then
@@ -2027,8 +2157,10 @@ local function AddSilentBridge(label, moduleRef, kind)
             return origGetAim(a1)
         end
         if type(origViewData) == "function" then
-            mod.ViewData = function()
-                local data = origViewData()
+            mod.ViewData = function(...)
+                local data = origViewData(...)
+                -- Выстрел и видимая линия идут в одну точку: в цель из Silent Aim
+                -- (оригинальный курсор используется, если цели сейчас нет).
                 local point = GetSilentAimAimPoint()
                 if point and type(data) == "table" and typeof(data[1]) == "Vector3" then
                     local dx, dy, dz = point.X - data[1].X, point.Y - data[1].Y, point.Z - data[1].Z
@@ -2109,6 +2241,14 @@ local function InstallSilentAimBridges()
 end
 
 local function UpdateSilentAimFov()
+    local cfg = Config.SilentAim
+    local want = (not SilentDisposed) and cfg.ShowCircle == true and SilentAimActive()
+    if not want then
+        if SilentFovCircle and SilentFovCircle.Visible then
+            pcall(function() SilentFovCircle.Visible = false end)
+        end
+        return
+    end
     if not IsDrawingSupported then return end
     if not SilentFovCircle then
         if SilentFovCircleFailed then return end
@@ -2119,21 +2259,16 @@ local function UpdateSilentAimFov()
         end
         circle.Thickness = 1
         circle.NumSides = 64
-        circle.Transparency = 0.45
+        circle.Transparency = 0.5
         circle.Color = C.PinkLight
         circle.Filled = false
         SilentFovCircle = circle
     end
 
-    local cfg = Config.SilentAim
-    if cfg.ShowCircle and SilentAimActive() then
-        local mp = UIS:GetMouseLocation()
-        SilentFovCircle.Position = Vector2.new(mp.X, mp.Y)
-        SilentFovCircle.Radius = math.max(tonumber(cfg.Fov) or SILENT_FOV_RADIUS, 1)
-        SilentFovCircle.Visible = true
-    else
-        SilentFovCircle.Visible = false
-    end
+    local mp = UIS:GetMouseLocation()
+    SilentFovCircle.Position = Vector2.new(mp.X, mp.Y)
+    SilentFovCircle.Radius = math.max(tonumber(cfg.Fov) or SILENT_FOV_RADIUS, 1)
+    if not SilentFovCircle.Visible then SilentFovCircle.Visible = true end
 end
 
 local silentBridgesOk = false
@@ -2153,9 +2288,19 @@ end
 
 local SilentRenderConn = RunService.RenderStepped:Connect(function()
     if SilentDisposed then return end
-    SilentHoldingKnife = SilentIsHoldingKnife()
-    if SilentAimActive() then pcall(GetSilentAimTarget) end
-    pcall(UpdateSilentAimFov)
+    if Config.SilentAim.Enabled == true then
+        if Config.SilentAim.KnifeCheck == true then
+            SilentHoldingKnife = IsHoldingKnife()
+        elseif SilentHoldingKnife then
+            SilentHoldingKnife = false
+        end
+        if SilentAimActive() then
+            pcall(GetSilentAimTarget)
+        end
+    elseif SilentHoldingKnife then
+        SilentHoldingKnife = false
+    end
+    UpdateSilentAimFov()
 end)
 
 RuntimeEnv.xastraSilentAimCleanup = function()
@@ -2176,7 +2321,10 @@ RuntimeEnv.xastraSilentAimCleanup = function()
     end
     SilentBridgeList = {}
 end
+
+-- ====================== ESP (DRAWING API) ======================
 local ESP_Cache = {}
+
 local function CreateDrawingESP(plr)
     if not IsDrawingSupported or ESP_Cache[plr] then return end
     local drawings = {}
@@ -2194,10 +2342,11 @@ local function CreateDrawingESP(plr)
         drawings.Distance.Size = 12
         drawings.Distance.Center = true
         drawings.Distance.Outline = true
-        drawings.Distance.Color = Color3.fromRGB(210, 190, 200)
+        drawings.Distance.Color = Color3.fromRGB(210, 210, 216)
     end)
     ESP_Cache[plr] = drawings
 end
+
 local function RemoveDrawingESP(plr)
     if ESP_Cache[plr] then
         pcall(function()
@@ -2208,6 +2357,7 @@ local function RemoveDrawingESP(plr)
         ESP_Cache[plr] = nil
     end
 end
+
 if IsDrawingSupported then
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LocalPlayer then CreateDrawingESP(plr) end
@@ -2217,35 +2367,202 @@ if IsDrawingSupported then
     end)
     Players.PlayerRemoving:Connect(RemoveDrawingESP)
 end
-local function HasLineOfSight(targetPart)
-    local char = LocalPlayer.Character
-    if not char or not targetPart then return false end
-    local head = char:FindFirstChild("Head")
-    if not head then return false end
+
+RunService.RenderStepped:Connect(function()
+    if not gui or not gui.Parent then return end
+    local Camera = workspace.CurrentCamera
+    if not Camera then return end
+    if not IsDrawingSupported then return end
+    for plr, drawings in pairs(ESP_Cache) do
+        if not drawings.Box then continue end
+        local char = plr.Character
+        if not char or not IsTargeted(plr) or (Config.KnockCheck.Enabled and not IsPlayerAlive(plr)) then
+            drawings.Box.Visible = false
+            drawings.Name.Visible = false
+            drawings.Distance.Visible = false
+            continue
+        end
+        local head = char:FindFirstChild("Head")
+        local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso")
+        if not head or not root then
+            drawings.Box.Visible = false
+            drawings.Name.Visible = false
+            drawings.Distance.Visible = false
+            continue
+        end
+        local headPos, onScreen = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0))
+        local feetPos = Camera:WorldToViewportPoint(root.Position - Vector3.new(0, 3, 0))
+        if not onScreen then
+            drawings.Box.Visible = false
+            drawings.Name.Visible = false
+            drawings.Distance.Visible = false
+            continue
+        end
+        local height = math.abs(headPos.Y - feetPos.Y)
+        local width = height / 2
+        local x = headPos.X - width / 2
+        local y = headPos.Y
+        local dist = (Camera.CFrame.Position - root.Position).Magnitude
+        if Config.BoxESP.Enabled then
+            drawings.Box.Size = Vector2.new(width, height)
+            drawings.Box.Position = Vector2.new(x, y)
+            drawings.Box.Visible = true
+        else
+            drawings.Box.Visible = false
+        end
+        if Config.NameESP.Enabled then
+            drawings.Name.Text = plr.DisplayName
+            drawings.Name.Position = Vector2.new(headPos.X, y - 15)
+            drawings.Name.Visible = true
+            drawings.Distance.Text = string.format("%.0fm", dist / 3)
+            drawings.Distance.Position = Vector2.new(headPos.X, y + height + 2)
+            drawings.Distance.Visible = true
+        else
+            drawings.Name.Visible = false
+            drawings.Distance.Visible = false
+        end
+    end
+end)
+
+-- ====================== TRIGGERBOT (GAME HITBOXES / FRAME-PERFECT, from file 2) ======================
+local TriggerNextShot = 0
+
+-- Хитбоксы тела ровно те, что у игры (R15 и R6): голова, торс, руки, ноги.
+local TRIGGER_BODY_PARTS = {
+    "Head", "UpperTorso", "LowerTorso", "Torso", "HumanoidRootPart",
+    "LeftUpperArm", "LeftLowerArm", "LeftHand",
+    "RightUpperArm", "RightLowerArm", "RightHand",
+    "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+    "RightUpperLeg", "RightLowerLeg", "RightFoot",
+    "Left Arm", "Right Arm", "Left Leg", "Right Leg",
+}
+
+local function TriggerPlayerFromPart(inst)
+    if not inst then return nil end
+    local model = inst:FindFirstAncestorOfClass("Model")
+    if not model then return nil end
+    local plr = Players:GetPlayerFromCharacter(model)
+    if not plr or plr == LocalPlayer then return nil end
+    return plr
+end
+
+local function TriggerMousePos()
+    local mouse = LocalPlayer:GetMouse()
+    if mouse then return mouse.X, mouse.Y, mouse end
+    local mp = UIS:GetMouseLocation()
+    local inset = GetGuiInset()
+    return mp.X - inset.X, mp.Y - inset.Y, nil
+end
+
+-- Курсор внутри экранного прямоугольника конкретной части тела: её реальный
+-- хитбокс (CFrame и Size движка), без искусственных множителей.
+local function TriggerPartUnderCursor(part, cam, px, py, partCenter)
+    if partCenter then
+        if partCenter.Z <= 0 then return false end
+        local dx = partCenter.X - px
+        local dy = partCenter.Y - py
+        -- грубый отсев: часть далеко от курсора на экране
+        if dx * dx + dy * dy > 450 * 450 then return false end
+    end
+    local cf = part.CFrame
+    local size = part.Size
+    local hx, hy, hz = size.X * 0.5, size.Y * 0.5, size.Z * 0.5
+    local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
+    local visible = false
+    for xi = -1, 1, 2 do
+        for yi = -1, 1, 2 do
+            for zi = -1, 1, 2 do
+                local world = (cf * CFrame.new(hx * xi, hy * yi, hz * zi)).Position
+                local sp, onScreen = cam:WorldToViewportPoint(world)
+                if onScreen and sp.Z > 0 then
+                    visible = true
+                    if sp.X < minX then minX = sp.X end
+                    if sp.Y < minY then minY = sp.Y end
+                    if sp.X > maxX then maxX = sp.X end
+                    if sp.Y > maxY then maxY = sp.Y end
+                end
+            end
+        end
+    end
+    if not visible then return false end
+    return px >= minX and px <= maxX and py >= minY and py <= maxY
+end
+
+-- Стена между камерой и целью (только когда Wall Check включён).
+local function TriggerWallBlocked(char)
+    if Config.Trigger.WallCheck ~= true then return false end
+    local cam = GetCamera()
+    if not cam then return false end
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = { char }
-    local ok, result = pcall(function()
-        return workspace:Raycast(head.Position, targetPart.Position - head.Position, params)
-    end)
-    if not ok then return false end
-    return not result or result.Instance:IsDescendantOf(targetPart.Parent)
-end
-local function IsHoldingKnife()
-    local char = LocalPlayer.Character
-    if not char then return false end
-    local tool = char:FindFirstChildOfClass("Tool")
-    if not tool then return false end
-    local n = tool.Name:lower()
-    for _, k in ipairs({ "knife", "нож", "blade", "melee" }) do
-        if string.find(n, k) then return true end
+    local filter = {}
+    if LocalPlayer.Character then table.insert(filter, LocalPlayer.Character) end
+    if cam then table.insert(filter, cam) end
+    params.FilterDescendantsInstances = filter
+    params.IgnoreWater = true
+    local origin = cam.CFrame.Position
+    local targets = {
+        char:FindFirstChild("Head"),
+        char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso"),
+        char:FindFirstChild("HumanoidRootPart"),
+    }
+    for _, target in ipairs(targets) do
+        if target and target:IsA("BasePart") then
+            local ok, res = pcall(function()
+                return workspace:Raycast(origin, target.Position - origin, params)
+            end)
+            if ok and (not res or res.Instance:IsDescendantOf(char)) then
+                return false
+            end
+        end
     end
-    return false
+    return true
 end
--- Per-weapon trigger range: [Double-Barrel SG] and [Revolver] use their own
--- sliders; every other weapon / no tool uses the fixed fallback range.
+
+-- 1) Движковый Mouse.Target — то же, что делает игра при выстреле.
+-- 2) Если мимо — проверяем реальные хитбоксы частей тела: любая, даже
+--    маленькая видимая часть руки/ноги/головы под курсором = выстрел.
+local function TriggerScan(maxDist, camPos)
+    local px, py, mouse = TriggerMousePos()
+    local hitPart = mouse and mouse.Target
+    local direct = TriggerPlayerFromPart(hitPart)
+    if direct and IsTargeted(direct) then return direct, hitPart end
+
+    local cam = GetCamera()
+    if not cam then return nil, nil end
+    local origin = camPos or cam.CFrame.Position
+    local myTeam = LocalPlayer.Team
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and IsTargeted(plr) and (not myTeam or plr.Team ~= myTeam) then
+            local char = plr.Character
+            if char then
+                local root = char:FindFirstChild("HumanoidRootPart")
+                if root and (root.Position - origin).Magnitude <= maxDist then
+                    local rootScreen = cam:WorldToViewportPoint(root.Position)
+                    if rootScreen and rootScreen.Z > 0
+                        and math.abs(rootScreen.X - px) < 400 and math.abs(rootScreen.Y - py) < 500 then
+                        for _, name in ipairs(TRIGGER_BODY_PARTS) do
+                            local part = char:FindFirstChild(name)
+                            if part and part:IsA("BasePart") then
+                                if TriggerPartUnderCursor(part, cam, px, py, cam:WorldToViewportPoint(part.Position)) then
+                                    return plr, part
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil, nil
+end
+
+-- Дистанция триггера по оружию: [Double-Barrel SG] и [Revolver] берут свои
+-- ползунки (DB Max Distance / Rev Max Distance), всё остальное — фиксированный
+-- запас 500, как было в старой версии.
 local TRIGGER_FALLBACK_DIST = 500
-local function GetTriggerWeaponKind()
+local function TriggerWeaponKind()
     local char = LocalPlayer.Character
     if not char then return "other" end
     local tool = char:FindFirstChildOfClass("Tool")
@@ -2259,160 +2576,108 @@ local function GetTriggerWeaponKind()
     end
     return "other"
 end
-local function GetTriggerMaxDist()
-    local kind = GetTriggerWeaponKind()
+
+local function TriggerMaxDistance()
+    local kind = TriggerWeaponKind()
     if kind == "db" then
-        return tonumber(Config.Trigger.MaxDistDB) or TRIGGER_FALLBACK_DIST
+        return ClampNumber(Config.Trigger.MaxDistDB, 10, 500, TRIGGER_FALLBACK_DIST)
     elseif kind == "rev" then
-        return tonumber(Config.Trigger.MaxDistRev) or TRIGGER_FALLBACK_DIST
+        return ClampNumber(Config.Trigger.MaxDistRev, 10, 500, TRIGGER_FALLBACK_DIST)
     end
     return TRIGGER_FALLBACK_DIST
 end
-local function GetTriggerSilentTarget(triggerDist, cam)
-    if Config.Trigger.WithSilent ~= true or not SilentAimActive() then return nil end
-    local saPart = GetSilentAimTarget()
-    if not saPart then return nil end
-    local char = SilentAimCache.Char
-    if not (char and saPart:IsDescendantOf(char)) then
-        local okModel, model = pcall(function() return saPart:FindFirstAncestorOfClass("Model") end)
-        char = okModel and model or nil
-    end
-    if not char then return nil end
-    local plr = Players:GetPlayerFromCharacter(char)
-    if not plr or plr == LocalPlayer then return nil end
-    if not IsTargeted(plr) then return nil end
-    local myTeam = LocalPlayer.Team
-    if myTeam ~= nil and plr.Team == myTeam then return nil end
-    if Config.Trigger.KnockCheck and not IsPlayerAlive(plr) then return nil end
-    local camPos = cam and cam.CFrame and cam.CFrame.Position
-    if camPos and saPart.Position then
-        local dx = camPos.X - saPart.Position.X
-        local dy = camPos.Y - saPart.Position.Y
-        local dz = camPos.Z - saPart.Position.Z
-        if math.sqrt(dx * dx + dy * dy + dz * dz) > triggerDist then return nil end
-    end
-    if Config.Trigger.WallCheck then
-        local visible = HasLineOfSight(saPart)
-        if not visible then
-            local head = char:FindFirstChild("Head")
-            local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
-            local root = char:FindFirstChild("HumanoidRootPart")
-            visible = (head ~= nil and HasLineOfSight(head))
-                or (torso ~= nil and HasLineOfSight(torso))
-                or (root ~= nil and HasLineOfSight(root))
-        end
-        if not visible then return nil end
-    end
-    return plr, saPart
-end
-local function Shoot()
+
+-- Мгновенный "тап": down + up в одном кадре, без удержания и без задержек.
+-- Курсор на хитбоксе = выстрел в этом же кадре (aim -> shot, aim -> shot).
+local function TriggerFire(clickX, clickY)
     local mp = UIS:GetMouseLocation()
-    pcall(function()
-        VirtualInputManager:SendMouseButtonEvent(mp.X, mp.Y, 0, true, game, 1)
-        task.wait(0.035)
-        VirtualInputManager:SendMouseButtonEvent(mp.X, mp.Y, 0, false, game, 1)
+    local x = clickX or mp.X
+    local y = clickY or mp.Y
+    local ok = pcall(function()
+        VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
+        VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
     end)
+    if not ok then
+        local char = LocalPlayer.Character
+        local tool = char and char:FindFirstChildOfClass("Tool")
+        if tool then pcall(function() tool:Activate() end) end
+    end
 end
+
 RunService.RenderStepped:Connect(function()
-    if not gui or not gui.Parent then return end
-    local Camera = workspace.CurrentCamera
-    if not Camera then return end
-    -- ESP Render
-    if IsDrawingSupported then
-        for plr, drawings in pairs(ESP_Cache) do
-            if not drawings.Box then continue end
-            local char = plr.Character
-            if not char or not IsTargeted(plr) or (Config.KnockCheck.Enabled and not IsPlayerAlive(plr)) then
-                drawings.Box.Visible = false
-                drawings.Name.Visible = false
-                drawings.Distance.Visible = false
-                continue
-            end
-            local head = char:FindFirstChild("Head")
-            local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso")
-            if not head or not root then
-                drawings.Box.Visible = false
-                drawings.Name.Visible = false
-                drawings.Distance.Visible = false
-                continue
-            end
-            local headPos, onScreen = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0))
-            local feetPos = Camera:WorldToViewportPoint(root.Position - Vector3.new(0, 3, 0))
-            if not onScreen then
-                drawings.Box.Visible = false
-                drawings.Name.Visible = false
-                drawings.Distance.Visible = false
-                continue
-            end
-            local height = math.abs(headPos.Y - feetPos.Y)
-            local width = height / 2
-            local x = headPos.X - width / 2
-            local y = headPos.Y
-            local dist = (Camera.CFrame.Position - root.Position).Magnitude
-            if Config.BoxESP.Enabled then
-                drawings.Box.Size = Vector2.new(width, height)
-                drawings.Box.Position = Vector2.new(x, y)
-                drawings.Box.Visible = true
-            else
-                drawings.Box.Visible = false
-            end
-            if Config.NameESP.Enabled then
-                drawings.Name.Text = plr.DisplayName
-                drawings.Name.Position = Vector2.new(headPos.X, y - 15)
-                drawings.Name.Visible = true
-                drawings.Distance.Text = string.format("%.0fm", dist / 3)
-                drawings.Distance.Position = Vector2.new(headPos.X, y + height + 2)
-                drawings.Distance.Visible = true
-            else
-                drawings.Name.Visible = false
-                drawings.Distance.Visible = false
+    if not Config.Trigger.Active then
+        return
+    end
+    if not IsLocalPlayerAlive() then
+        return
+    end
+    local char = LocalPlayer.Character
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if not tool then
+        return
+    end
+    if Config.Trigger.KnifeCheck ~= false and IsHoldingKnife() then
+        return
+    end
+    -- Пока открыто меню, идёт привязка клавиши или ввод текста, триггер не стреляет.
+    if (main and main.Visible) or listeningTarget ~= nil or UIS:GetFocusedTextBox() ~= nil then
+        return
+    end
+
+    local now = os.clock()
+    if now < TriggerNextShot then
+        return
+    end
+
+    local maxDist = TriggerMaxDistance()
+    local cam = GetCamera()
+    local camPos = cam and cam.CFrame.Position
+
+    -- Только реальный хитбокс под курсором (Mouse.Target или точный
+    -- экранный прямоугольник части тела).
+    local plr, hitPart = TriggerScan(maxDist, camPos)
+
+    -- Если под курсором цели нет, но Silent Aim уже залочил цель в круге —
+    -- стреляем: выстрел уйдёт в неё через bridge (GetAim).
+    if not plr and Config.Trigger.WithSilent == true and SilentAimActive() then
+        local saPart = GetSilentAimTarget()
+        if saPart then
+            local saPlr = TriggerPlayerFromPart(saPart)
+            local myTeam = LocalPlayer.Team
+            if saPlr and IsTargeted(saPlr) and (not myTeam or saPlr.Team ~= myTeam) then
+                plr, hitPart = saPlr, saPart
             end
         end
     end
-    -- Triggerbot
-    if Config.Trigger.Active and (tick() - Config.Trigger.LastShot) >= Config.Trigger.Delay then
-        if not (Config.Trigger.KnifeCheck and IsHoldingKnife()) then
-            local ignoreList = {}
-            if LocalPlayer.Character then
-                table.insert(ignoreList, LocalPlayer.Character)
-                for _, t in ipairs(LocalPlayer.Character:GetChildren()) do
-                    if t:IsA("Tool") then table.insert(ignoreList, t) end
-                end
-            end
-            local triggerDist = GetTriggerMaxDist()
-            local mousePos = UIS:GetMouseLocation()
-            local ray = Camera:ViewportPointToRay(mousePos.X, mousePos.Y)
-            local params = RaycastParams.new()
-            params.FilterType = Enum.RaycastFilterType.Exclude
-            params.FilterDescendantsInstances = ignoreList
-            local ok, result = pcall(function()
-                return workspace:Raycast(ray.Origin, ray.Direction * triggerDist, params)
-            end)
-            local cursorTarget = false
-            if ok and result and result.Instance then
-                for _, plr in ipairs(Players:GetPlayers()) do
-                    if plr ~= LocalPlayer and IsTargeted(plr) and plr.Character and result.Instance:IsDescendantOf(plr.Character) then
-                        cursorTarget = true
-                        if Config.Trigger.KnockCheck and not IsPlayerAlive(plr) then break end
-                        local targetPart = plr.Character:FindFirstChild("HumanoidRootPart") or plr.Character:FindFirstChild("Torso")
-                        if targetPart and (not Config.Trigger.WallCheck or HasLineOfSight(targetPart)) then
-                            Config.Trigger.LastShot = tick()
-                            Shoot()
-                        end
-                        break
-                    end
-                end
-            end
-            if not cursorTarget then
-                local silentPlr, silentPart = GetTriggerSilentTarget(triggerDist, Camera)
-                if silentPlr and silentPart then
-                    Config.Trigger.LastShot = tick()
-                    Shoot()
-                end
-            end
-        end
+    if not plr then return end
+    if Config.Trigger.KnockCheck and not IsPlayerAlive(plr) then return end
+
+    local pchar = plr.Character
+    if not pchar then return end
+    if TriggerWallBlocked(pchar) then return end
+    if camPos and hitPart then
+        if (camPos - hitPart.Position).Magnitude > maxDist then return end
     end
+
+    Config.Trigger.LastShot = now
+    local delay = tonumber(Config.Trigger.Delay) or 0
+    if delay < 0 then delay = 0 end
+    TriggerNextShot = now + delay
+
+    TriggerFire()
+    if SilentAimActive() then pcall(GetSilentAimTarget) end
 end)
+
+-- ====================== HOTKEYS ======================
+local function InputMatchesBind(input, bind)
+    if bind == nil then return false end
+    if typeof(bind) == "EnumItem" then
+        if input.KeyCode ~= nil and input.KeyCode == bind then return true end
+        if input.UserInputType ~= nil and input.UserInputType == bind then return true end
+    end
+    return false
+end
+
 UIS.InputBegan:Connect(function(input, processed)
     if listeningTarget and input.UserInputType == Enum.UserInputType.Keyboard then
         if input.KeyCode ~= Enum.KeyCode.Unknown then
@@ -2424,12 +2689,14 @@ UIS.InputBegan:Connect(function(input, processed)
         return
     end
     if processed then return end
-    if input.KeyCode == Config.MenuKey then
+    if listeningTarget then return end
+    if InputMatchesBind(input, Config.MenuKey) then
         main.Visible = not main.Visible
-    elseif input.KeyCode == Config.TriggerKey then
+    elseif InputMatchesBind(input, Config.TriggerKey) then
         Config.Trigger.Active = not Config.Trigger.Active
         local setTrig = toggleSetters["Trigger_Active"]
         if setTrig then setTrig(Config.Trigger.Active, true) end
     end
 end)
+
 print("xastra loaded")
