@@ -79,7 +79,7 @@ local Config = {
         Delay = 0.08,
         LastShot = 0,
         WallCheck = true,
-        KnifeCheck = true,
+        WeaponCheck = true,
         KnockCheck = true,
         WithSilent = false,
     },
@@ -89,7 +89,7 @@ local Config = {
         Fov = 150,
         KnockCheck = true,
         WallCheck = true,
-        KnifeCheck = true,
+        WeaponCheck = true,
     },
     Targeting = {
         TargetAll = false,
@@ -227,14 +227,16 @@ local MD = (function()
         for _, group in ipairs(_S.ModDetector.groups) do
             local ok, rank = pcall(function() return player:GetRankInGroup(group.id) end)
             if ok and type(rank) == "number" and rank >= group.minRank then
-                local roleName = group.label
+                -- В Admin List пишем только роль (Manager/Admin/Helper/...),
+                -- без названия группы в квадратных скобках.
+                local roleName = nil
                 pcall(function()
                     local r = player:GetRoleInGroup(group.id)
                     if r and r ~= "" then
-                        roleName = r .. " [" .. group.label .. "]"
+                        roleName = r
                     end
                 end)
-                table.insert(detectedLabels, roleName)
+                table.insert(detectedLabels, roleName or "Mod")
                 if rank > highestRank then highestRank = rank end
             end
         end
@@ -915,8 +917,8 @@ end)
 makeToggle(triggerSec, "Trigger_KnockCheck", "Knock Check", Config.Trigger.KnockCheck, function(v)
     Config.Trigger.KnockCheck = v
 end)
-makeToggle(triggerSec, "Trigger_KnifeCheck", "Ignore Knife", Config.Trigger.KnifeCheck, function(v)
-    Config.Trigger.KnifeCheck = v
+makeToggle(triggerSec, "Trigger_WeaponCheck", "Weapon Check", Config.Trigger.WeaponCheck, function(v)
+    Config.Trigger.WeaponCheck = v
 end)
 makeToggle(triggerSec, "Trigger_WithSilent", "With Silent", Config.Trigger.WithSilent, function(v)
     Config.Trigger.WithSilent = v
@@ -937,8 +939,8 @@ end)
 makeToggle(silentSec, "Silent_WallCheck", "Wall Check", Config.SilentAim.WallCheck, function(v)
     Config.SilentAim.WallCheck = v
 end)
-makeToggle(silentSec, "Silent_KnifeCheck", "Ignore Knife", Config.SilentAim.KnifeCheck, function(v)
-    Config.SilentAim.KnifeCheck = v
+makeToggle(silentSec, "Silent_WeaponCheck", "Weapon Check", Config.SilentAim.WeaponCheck, function(v)
+    Config.SilentAim.WeaponCheck = v
 end)
 local eCol1, eCol2 = makePage("ESP")
 local espSec = makeSection(eCol1, "ESP", 220)
@@ -1308,7 +1310,7 @@ local function BuildConfigData()
             MaxDistRev = ClampNumber(Config.Trigger.MaxDistRev, 10, 500, 500),
             Delay = ClampNumber(Config.Trigger.Delay, 0, 0.5, 0.08),
             WallCheck = Config.Trigger.WallCheck == true,
-            KnifeCheck = Config.Trigger.KnifeCheck == true,
+            WeaponCheck = Config.Trigger.WeaponCheck == true,
             KnockCheck = Config.Trigger.KnockCheck == true,
             WithSilent = Config.Trigger.WithSilent == true,
         },
@@ -1318,7 +1320,7 @@ local function BuildConfigData()
             Fov = ClampNumber(Config.SilentAim.Fov, 10, 600, 150),
             KnockCheck = Config.SilentAim.KnockCheck == true,
             WallCheck = Config.SilentAim.WallCheck == true,
-            KnifeCheck = Config.SilentAim.KnifeCheck == true,
+            WeaponCheck = Config.SilentAim.WeaponCheck == true,
         },
         BoxESP = { Enabled = Config.BoxESP.Enabled == true },
         NameESP = { Enabled = Config.NameESP.Enabled == true },
@@ -1360,7 +1362,8 @@ local function ApplyConfigData(data)
         Config.Trigger.MaxDistRev = ClampNumber(trig.MaxDistRev, 10, 500, Config.Trigger.MaxDistRev)
         Config.Trigger.Delay = ClampNumber(trig.Delay, 0, 0.5, Config.Trigger.Delay)
         Config.Trigger.WallCheck = AsBool(trig.WallCheck, Config.Trigger.WallCheck)
-        Config.Trigger.KnifeCheck = AsBool(trig.KnifeCheck, Config.Trigger.KnifeCheck)
+        -- WeaponCheck; для старых конфигов с KnifeCheck берём его значение.
+        Config.Trigger.WeaponCheck = AsBool(trig.WeaponCheck, AsBool(trig.KnifeCheck, Config.Trigger.WeaponCheck))
         Config.Trigger.KnockCheck = AsBool(trig.KnockCheck, Config.Trigger.KnockCheck)
         Config.Trigger.WithSilent = AsBool(trig.WithSilent, Config.Trigger.WithSilent)
     end
@@ -1373,7 +1376,8 @@ local function ApplyConfigData(data)
         Config.SilentAim.Fov = ClampNumber(sa.Fov, 10, 600, Config.SilentAim.Fov)
         Config.SilentAim.KnockCheck = AsBool(sa.KnockCheck, Config.SilentAim.KnockCheck)
         Config.SilentAim.WallCheck = AsBool(sa.WallCheck, Config.SilentAim.WallCheck)
-        Config.SilentAim.KnifeCheck = AsBool(sa.KnifeCheck, Config.SilentAim.KnifeCheck)
+        -- WeaponCheck; для старых конфигов с KnifeCheck берём его значение.
+        Config.SilentAim.WeaponCheck = AsBool(sa.WeaponCheck, AsBool(sa.KnifeCheck, Config.SilentAim.WeaponCheck))
     end
 
     if type(data.BoxESP) == "table" then
@@ -1426,8 +1430,8 @@ local function SyncUI()
     applySlider("Trigger_MaxDistRev", Config.Trigger.MaxDistRev)
     applySlider("Trigger_Delay", math.floor(Config.Trigger.Delay * 1000 + 0.5))
     applyToggle("Trigger_WallCheck", Config.Trigger.WallCheck)
+    applyToggle("Trigger_WeaponCheck", Config.Trigger.WeaponCheck)
     applyToggle("Trigger_KnockCheck", Config.Trigger.KnockCheck)
-    applyToggle("Trigger_KnifeCheck", Config.Trigger.KnifeCheck)
     applyToggle("Trigger_WithSilent", Config.Trigger.WithSilent)
     applyKeybind("TriggerKey", Config.TriggerKey)
     applyToggle("Silent_Enabled", Config.SilentAim.Enabled)
@@ -1435,7 +1439,7 @@ local function SyncUI()
     applySlider("Silent_Fov", Config.SilentAim.Fov)
     applyToggle("Silent_KnockCheck", Config.SilentAim.KnockCheck)
     applyToggle("Silent_WallCheck", Config.SilentAim.WallCheck)
-    applyToggle("Silent_KnifeCheck", Config.SilentAim.KnifeCheck)
+    applyToggle("Silent_WeaponCheck", Config.SilentAim.WeaponCheck)
     applyToggle("ESP_Box", Config.BoxESP.Enabled)
     applyToggle("ESP_Name", Config.NameESP.Enabled)
     applyToggle("ESP_Knock", Config.KnockCheck.Enabled)
@@ -1701,16 +1705,32 @@ local function GetGuiInset()
     return Vector2.new(0, 0)
 end
 
-local function IsHoldingKnife()
+local function GetEquippedTool()
     local char = LocalPlayer.Character
-    if not char then return false end
-    local tool = char:FindFirstChildOfClass("Tool")
+    if not char then return nil end
+    return char:FindFirstChildOfClass("Tool")
+end
+
+local function IsKnifeTool(tool)
     if not tool then return false end
     local n = string.lower(tool.Name)
     return string.find(n, "knife", 1, true) ~= nil
         or string.find(n, "blade", 1, true) ~= nil
         or string.find(n, "melee", 1, true) ~= nil
         or string.find(n, "нож", 1, true) ~= nil
+end
+
+local function IsHoldingKnife()
+    return IsKnifeTool(GetEquippedTool())
+end
+
+-- Weapon Check: разрешает работу Silent Aim и Triggerbot только когда в руках
+-- есть оружие (Tool), и это не нож. Пустые руки => функции не работают.
+local function WeaponCheck()
+    local tool = GetEquippedTool()
+    if not tool then return false end
+    if IsKnifeTool(tool) then return false end
+    return true
 end
 
 -- ====================== SILENT AIM (CORE, from file 2) ======================
@@ -1720,7 +1740,6 @@ local SILENT_MAX_DISTANCE = 1000
 local SilentAimCache = { Part = nil, Char = nil, WorldPos = nil, ScreenPos = nil, CamPos = nil, Clock = 0 }
 local SilentLock = { Char = nil, Player = nil, Part = nil, Until = 0 }
 local SilentBridgeList = {}
-local SilentHoldingKnife = false
 local SilentDisposed = false
 local SilentFovCircle = nil
 local SilentFovCircleFailed = false
@@ -1729,7 +1748,8 @@ local function SilentAimActive()
     if SilentDisposed then return false end
     local cfg = Config.SilentAim
     if not cfg or cfg.Enabled ~= true then return false end
-    if cfg.KnifeCheck == true and SilentHoldingKnife then return false end
+    -- Weapon Check: нет оружия в руках или в руках нож => Silent Aim не работает.
+    if cfg.WeaponCheck == true and not WeaponCheck() then return false end
     return true
 end
 
@@ -2288,17 +2308,8 @@ end
 
 local SilentRenderConn = RunService.RenderStepped:Connect(function()
     if SilentDisposed then return end
-    if Config.SilentAim.Enabled == true then
-        if Config.SilentAim.KnifeCheck == true then
-            SilentHoldingKnife = IsHoldingKnife()
-        elseif SilentHoldingKnife then
-            SilentHoldingKnife = false
-        end
-        if SilentAimActive() then
-            pcall(GetSilentAimTarget)
-        end
-    elseif SilentHoldingKnife then
-        SilentHoldingKnife = false
+    if Config.SilentAim.Enabled == true and SilentAimActive() then
+        pcall(GetSilentAimTarget)
     end
     UpdateSilentAimFov()
 end)
@@ -2616,7 +2627,7 @@ RunService.RenderStepped:Connect(function()
     if not tool then
         return
     end
-    if Config.Trigger.KnifeCheck ~= false and IsHoldingKnife() then
+    if Config.Trigger.WeaponCheck ~= false and not WeaponCheck() then
         return
     end
     -- Пока открыто меню, идёт привязка клавиши или ввод текста, триггер не стреляет.
