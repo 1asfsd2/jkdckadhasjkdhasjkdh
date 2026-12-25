@@ -204,6 +204,50 @@ local MD = (function()
         return false
     end
 
+    -- Оставляет в имени роли только буквы (латиница/кириллица), цифры,
+    -- пробелы, дефис, подчёркивание и точку. Эмодзи и значки отбрасываются.
+    local function CleanRoleName(raw)
+        if type(raw) ~= "string" then return "" end
+        local out = {}
+        local ok = pcall(function()
+            for _, cp in utf8.codes(raw) do
+                local allowed = (cp >= 0x30 and cp <= 0x39)
+                    or (cp >= 0x41 and cp <= 0x5A)
+                    or (cp >= 0x61 and cp <= 0x7A)
+                    or (cp >= 0x0400 and cp <= 0x04FF)
+                    or cp == 0x20 or cp == 0x2D or cp == 0x5F or cp == 0x2E
+                if allowed then table.insert(out, utf8.char(cp)) end
+            end
+        end)
+        local s
+        if ok then
+            s = table.concat(out)
+        else
+            s = (string.gsub(raw, "[^%w%s%-_%.]", ""))
+        end
+        s = string.gsub(s, "%s+", " ")
+        s = string.gsub(s, "^%s+", "")
+        s = string.gsub(s, "%s+$", "")
+        return s
+    end
+
+    -- Роли, которые не показываем в Admin List (служебные/дублирующие).
+    local ignoredRoleNames = {
+        ["in game administrator"] = true,
+        ["ingame administrator"] = true,
+        ["in game admin"] = true,
+        ["ingame admin"] = true,
+    }
+
+    local function IsIgnoredRoleName(clean)
+        if type(clean) ~= "string" then return false end
+        local low = string.lower(clean)
+        low = string.gsub(low, "[%s%-_%.]+", " ")
+        low = string.gsub(low, "^%s+", "")
+        low = string.gsub(low, "%s+$", "")
+        return ignoredRoleNames[low] == true
+    end
+
     local function md_isMod(player)
         if not player or player == lp then return false, nil, 0 end
         local cached = _S.ModDetector.cache[player.UserId]
@@ -223,26 +267,35 @@ local MD = (function()
         end
 
         local detectedLabels = {}
+        local seenLabels = {}
         local highestRank = 0
+        local hasStaffRank = false
         for _, group in ipairs(_S.ModDetector.groups) do
             local ok, rank = pcall(function() return player:GetRankInGroup(group.id) end)
             if ok and type(rank) == "number" and rank >= group.minRank then
+                hasStaffRank = true
                 -- В Admin List пишем только роль (Manager/Admin/Helper/...),
-                -- без названия группы в квадратных скобках.
+                -- без названия группы и без эмодзи.
                 local roleName = nil
                 pcall(function()
                     local r = player:GetRoleInGroup(group.id)
                     if r and r ~= "" then
-                        roleName = r
+                        roleName = CleanRoleName(r)
                     end
                 end)
-                table.insert(detectedLabels, roleName or "Mod")
+                if roleName and roleName ~= "" and not IsIgnoredRoleName(roleName) then
+                    local key = string.lower(roleName)
+                    if not seenLabels[key] then
+                        seenLabels[key] = true
+                        table.insert(detectedLabels, roleName)
+                    end
+                end
                 if rank > highestRank then highestRank = rank end
             end
         end
 
-        if #detectedLabels > 0 then
-            local combinedLabel = table.concat(detectedLabels, " / ")
+        if hasStaffRank then
+            local combinedLabel = (#detectedLabels > 0) and table.concat(detectedLabels, " / ") or "Mod"
             _S.ModDetector.cache[player.UserId] = { isMod = true, label = combinedLabel, rank = highestRank }
             return true, combinedLabel, highestRank
         end
