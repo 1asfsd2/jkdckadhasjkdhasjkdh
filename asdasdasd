@@ -91,6 +91,18 @@ local Config = {
         WallCheck = true,
         WeaponCheck = true,
     },
+    AutoShot = {
+        Enabled = false,
+        HostUserId = nil,
+        HostName = nil,
+        MinDelayMs = 10,
+        MaxDelayMs = 60,
+        Shots = 6,
+        ShotDelayMs = 0,
+        AllAmmo = true,
+        Key = nil,
+        KeyMode = "Hold",
+    },
     Targeting = {
         TargetAll = false,
         Selected = {},
@@ -102,9 +114,10 @@ local Config = {
 }
 
 local toggleSetters = {}
+local toggleVisualSetters = {}
 local sliderSetters = {}
 local keybindSetters = {}
-local listeningTarget = nil -- "MenuKey" or "TriggerKey"
+local listeningTarget = nil -- "MenuKey", "TriggerKey" or "AutoShotKey"
 
 local function corner(obj, radius)
     local c = Instance.new("UICorner")
@@ -789,17 +802,22 @@ local function makeToggle(parent, id, labelText, default, onChange)
     txt.Position = UDim2.fromOffset(23, 0)
     txt.Size = UDim2.new(1, -26, 1, 0)
 
-    local function setValue(value, silent)
-        currentVal = value
+    local function setVisual(value)
         square.BackgroundColor3 = value and C.Pink or C.Off
         check.Text = ""
         txt.TextColor3 = value and C.Text or C.Muted
+    end
+
+    local function setValue(value, silent)
+        currentVal = value
+        setVisual(value)
         if not silent and onChange then
             onChange(value)
         end
     end
 
     toggleSetters[id] = setValue
+    toggleVisualSetters[id] = setVisual
 
     row.MouseButton1Click:Connect(function()
         setValue(not currentVal, false)
@@ -949,6 +967,11 @@ local function makeTextBox(parent, placeholder)
     pad.Parent = box
     return box
 end
+-- Forward declarations: страница AutoShot строится до определения своей логики.
+local RefreshAutoShotHosts = nil
+local ResetAutoShotState = nil
+local AutoShotSyncEnabledVisual = nil
+
 local wCol1, wCol2 = makePage("Weapons")
 local triggerSec = makeSection(wCol1, "Trigger", 390)
 makeToggle(triggerSec, "Trigger_Active", "Enable Triggerbot", Config.Trigger.Active, function(v)
@@ -1354,7 +1377,7 @@ local function BuildConfigData()
         end
     end
     return {
-        Version = 4,
+        Version = 5,
         MenuKey = tostring(Config.MenuKey),
         TriggerKey = Config.TriggerKey and tostring(Config.TriggerKey) or nil,
         Trigger = {
@@ -1375,6 +1398,18 @@ local function BuildConfigData()
             WallCheck = Config.SilentAim.WallCheck == true,
             WeaponCheck = Config.SilentAim.WeaponCheck == true,
         },
+        AutoShot = {
+            Enabled = Config.AutoShot.Enabled == true,
+            HostUserId = tonumber(Config.AutoShot.HostUserId),
+            HostName = type(Config.AutoShot.HostName) == "string" and Config.AutoShot.HostName or nil,
+            MinDelayMs = ClampNumber(Config.AutoShot.MinDelayMs, 0, 500, 10),
+            MaxDelayMs = ClampNumber(Config.AutoShot.MaxDelayMs, 0, 500, 60),
+            Shots = ClampNumber(Config.AutoShot.Shots, 1, 6, 6),
+            ShotDelayMs = ClampNumber(Config.AutoShot.ShotDelayMs, 0, 1000, 0),
+            AllAmmo = Config.AutoShot.AllAmmo ~= false,
+            Key = Config.AutoShot.Key and tostring(Config.AutoShot.Key) or nil,
+            KeyMode = Config.AutoShot.KeyMode == "Toggle" and "Toggle" or "Hold",
+        },
         BoxESP = { Enabled = Config.BoxESP.Enabled == true },
         NameESP = { Enabled = Config.NameESP.Enabled == true },
         KnockCheck = { Enabled = Config.KnockCheck.Enabled == true },
@@ -1390,6 +1425,7 @@ local function IsConfigData(data)
     if type(data) ~= "table" then return false end
     return type(data.Trigger) == "table"
         or type(data.SilentAim) == "table"
+        or type(data.AutoShot) == "table"
         or type(data.BoxESP) == "table"
         or type(data.NameESP) == "table"
         or type(data.KnockCheck) == "table"
@@ -1431,6 +1467,28 @@ local function ApplyConfigData(data)
         Config.SilentAim.WallCheck = AsBool(sa.WallCheck, Config.SilentAim.WallCheck)
         -- WeaponCheck; для старых конфигов с KnifeCheck берём его значение.
         Config.SilentAim.WeaponCheck = AsBool(sa.WeaponCheck, AsBool(sa.KnifeCheck, Config.SilentAim.WeaponCheck))
+    end
+
+    local autos = type(data.AutoShot) == "table" and data.AutoShot or nil
+    if autos then
+        Config.AutoShot.Enabled = AsBool(autos.Enabled, Config.AutoShot.Enabled)
+        local hostId = tonumber(autos.HostUserId)
+        local hostName = (type(autos.HostName) == "string" and autos.HostName ~= "") and autos.HostName or nil
+        if hostId == nil and hostName ~= nil then
+            local hp = Players:FindFirstChild(hostName)
+            if hp and hp:IsA("Player") and hp ~= LocalPlayer then
+                hostId = hp.UserId
+            end
+        end
+        Config.AutoShot.HostUserId = hostId
+        Config.AutoShot.HostName = hostName
+        Config.AutoShot.MinDelayMs = ClampNumber(autos.MinDelayMs, 0, 500, Config.AutoShot.MinDelayMs)
+        Config.AutoShot.MaxDelayMs = ClampNumber(autos.MaxDelayMs, 0, 500, Config.AutoShot.MaxDelayMs)
+        Config.AutoShot.Shots = ClampNumber(autos.Shots, 1, 6, Config.AutoShot.Shots)
+        Config.AutoShot.ShotDelayMs = ClampNumber(autos.ShotDelayMs, 0, 1000, Config.AutoShot.ShotDelayMs)
+        Config.AutoShot.AllAmmo = AsBool(autos.AllAmmo, Config.AutoShot.AllAmmo)
+        Config.AutoShot.Key = ParseKeyCode(autos.Key, Config.AutoShot.Key)
+        Config.AutoShot.KeyMode = (autos.KeyMode == "Toggle") and "Toggle" or "Hold"
     end
 
     if type(data.BoxESP) == "table" then
@@ -1493,6 +1551,14 @@ local function SyncUI()
     applyToggle("Silent_KnockCheck", Config.SilentAim.KnockCheck)
     applyToggle("Silent_WallCheck", Config.SilentAim.WallCheck)
     applyToggle("Silent_WeaponCheck", Config.SilentAim.WeaponCheck)
+    applyToggle("AutoShot_Enabled", Config.AutoShot.Enabled)
+    applyKeybind("AutoShotKey", Config.AutoShot.Key)
+    applyToggle("AutoShot_KeyHold", Config.AutoShot.KeyMode == "Hold")
+    applyToggle("AutoShot_AllAmmo", Config.AutoShot.AllAmmo)
+    applySlider("AutoShot_MinDelay", Config.AutoShot.MinDelayMs)
+    applySlider("AutoShot_MaxDelay", Config.AutoShot.MaxDelayMs)
+    applySlider("AutoShot_Shots", Config.AutoShot.Shots)
+    applySlider("AutoShot_ShotDelay", Config.AutoShot.ShotDelayMs)
     applyToggle("ESP_Box", Config.BoxESP.Enabled)
     applyToggle("ESP_Name", Config.NameESP.Enabled)
     applyToggle("ESP_Knock", Config.KnockCheck.Enabled)
@@ -1504,6 +1570,8 @@ local function SyncUI()
     else
         pcall(DestroyAdminWindow)
     end
+    if ResetAutoShotState then pcall(ResetAutoShotState) end
+    if RefreshAutoShotHosts then pcall(RefreshAutoShotHosts) end
     pcall(RefreshPlayers)
 end
 
@@ -1577,8 +1645,74 @@ makeButton(cfgControlSec, "Delete", function()
 end)
 
 RefreshConfigs()
+
+local autoCol1, autoCol2 = makePage("AutoShot")
+local autoHostSec = makeSection(autoCol1, "AutoShot", 420)
+makeToggle(autoHostSec, "AutoShot_Enabled", "Enable AutoShot", Config.AutoShot.Enabled, function(v)
+    Config.AutoShot.Enabled = v
+    if ResetAutoShotState then pcall(ResetAutoShotState) end
+end)
+makeKeybind(autoHostSec, "AutoShotKey", "AutoShot bind:", Config.AutoShot.Key)
+do
+    -- Выпадающий список режима бинда: клик по кнопке открывает под ней Hold / Toggle.
+    local modeBtn
+    local modeOpts = {}
+    local function applyModeUI(isHold, silent)
+        modeBtn.Text = "Bind mode: " .. (isHold and "Hold" or "Toggle")
+        for _, opt in ipairs(modeOpts) do
+            opt.btn.Visible = false
+            opt.btn.Text = (opt.hold == isHold and "> " or "  ") .. opt.label
+        end
+        if silent then return end
+        Config.AutoShot.KeyMode = isHold and "Hold" or "Toggle"
+        if isHold then
+            -- В Hold-режиме AutoShot активен только пока зажата клавиша.
+            Config.AutoShot.Enabled = false
+            local setAuto = toggleSetters["AutoShot_Enabled"]
+            if setAuto then setAuto(false, true) end
+        end
+        if ResetAutoShotState then pcall(ResetAutoShotState) end
+        if AutoShotSyncEnabledVisual then AutoShotSyncEnabledVisual() end
+    end
+    modeBtn = makeButton(autoHostSec, "Bind mode: Hold", function()
+        local show = not modeOpts[1].btn.Visible
+        for _, opt in ipairs(modeOpts) do opt.btn.Visible = show end
+    end)
+    for _, entry in ipairs({ { label = "Hold", hold = true }, { label = "Toggle", hold = false } }) do
+        local btn = makeButton(autoHostSec, "  " .. entry.label, function()
+            applyModeUI(entry.hold, false)
+        end)
+        btn.Visible = false
+        table.insert(modeOpts, { btn = btn, label = entry.label, hold = entry.hold })
+    end
+    toggleSetters["AutoShot_KeyHold"] = applyModeUI
+    applyModeUI(Config.AutoShot.KeyMode == "Hold", true)
+end
+local autoHostHeader = makeLabel(autoHostSec, "SELECT HOSTER (3RD PLAYER):", 9, C.PinkLight, Enum.Font.GothamMedium)
+autoHostHeader.LayoutOrder = 1
+autoHostHeader.Size = UDim2.new(1, -4, 0, 18)
+local autoHostRows = {}
+
+local autoTimingSec = makeSection(autoCol2, "Timing", 380)
+makeToggle(autoTimingSec, "AutoShot_AllAmmo", "Fire all ammo (magazine)", Config.AutoShot.AllAmmo, function(v)
+    Config.AutoShot.AllAmmo = v
+end)
+makeSlider(autoTimingSec, "AutoShot_MinDelay", "Min delay after hoster shot", 0, 500, Config.AutoShot.MinDelayMs, " ms", function(v)
+    Config.AutoShot.MinDelayMs = v
+end)
+makeSlider(autoTimingSec, "AutoShot_MaxDelay", "Max delay after hoster shot", 0, 500, Config.AutoShot.MaxDelayMs, " ms", function(v)
+    Config.AutoShot.MaxDelayMs = v
+end)
+makeSlider(autoTimingSec, "AutoShot_Shots", "Shots count", 1, 6, Config.AutoShot.Shots, "", function(v)
+    Config.AutoShot.Shots = v
+end)
+makeSlider(autoTimingSec, "AutoShot_ShotDelay", "Delay between shots", 0, 1000, Config.AutoShot.ShotDelayMs, " ms", function(v)
+    Config.AutoShot.ShotDelayMs = v
+end)
+
 local navData = {
     { name = "Weapons",  icon = "rbxassetid://117585371853916", fallback = "W" },
+    { name = "AutoShot", icon = "rbxassetid://111172753260276",                              fallback = "A" },
     { name = "ESP",      icon = "rbxassetid://129271961043125", fallback = "E" },
     { name = "Settings", icon = "rbxassetid://89134236346107",  fallback = "S" },
     { name = "Configs",  icon = "rbxassetid://128242480044081", fallback = "C" },
@@ -1629,6 +1763,9 @@ for index, item in ipairs(navData) do
     fallback.Visible = false
     fallback.ZIndex = button.ZIndex + 2
     fallback.Parent = button
+    if not item.icon or item.icon == "" then
+        fallback.Visible = true
+    end
     task.delay(8, function()
         if iconImage.Parent and not iconImage.IsLoaded then
             fallback.Visible = true
@@ -2732,6 +2869,418 @@ RunService.RenderStepped:Connect(function()
     if SilentAimActive() then pcall(GetSilentAimTarget) end
 end)
 
+-- ====================== AUTOSHOT (1v1 HOSTER REACTION) ======================
+-- Хостер — выбранный через меню игрок (3-й игрок между дуэлянтами).
+-- Его выстрел определяется по уменьшению Ammo (IntValue/NumberValue либо
+-- атрибут "Ammo") в экипированном Tool — тот же признак, что в META V3.
+-- После выстрела хостера ждём случайную задержку [MinDelayMs..MaxDelayMs]
+-- и делаем серию из Shots кликов с паузой ShotDelayMs между ними.
+local AUTOSHOT_HOLD_SECONDS = 0.005
+-- Как часто повторять клик, если патрон ещё не списался (игра отбрасывает
+-- клики, попавшие в кулдаун оружия). В записи с револьвера: выстрел
+-- засчитывается примерно через 0.18 с после клика, а клики чаще ~0.18 с
+-- игра игнорирует — поэтому кликаем с повтором, пока магазин не опустеет.
+local AUTOSHOT_CLICK_RETRY = 0.015
+local AutoShotLastAmmo = setmetatable({}, { __mode = "k" })
+local AutoShotCurrentTool = nil
+local AutoShotLocalTool = nil
+local AutoShotBusy = false
+local AutoShotGeneration = 0
+local AutoShotStats = { detected = 0, fired = 0, state = "idle" }
+
+local function AutoShotToNumber(v)
+    if type(v) == "number" then return v end
+    if type(v) == "string" then return tonumber(v) end
+    return nil
+end
+
+local function AutoShotIsNumericValue(inst)
+    return inst ~= nil and (inst:IsA("IntValue") or inst:IsA("NumberValue") or inst:IsA("StringValue"))
+end
+
+local function ClearAutoShotAmmo()
+    for tool in pairs(AutoShotLastAmmo) do
+        AutoShotLastAmmo[tool] = nil
+    end
+    AutoShotCurrentTool = nil
+end
+
+function ResetAutoShotState()
+    AutoShotGeneration += 1
+    AutoShotBusy = false
+    ClearAutoShotAmmo()
+end
+
+local function GetAutoShotHoster()
+    local hostId = tonumber(Config.AutoShot.HostUserId)
+    if hostId then
+        local plr = Players:GetPlayerByUserId(hostId)
+        if plr and plr ~= LocalPlayer then return plr end
+        return nil
+    end
+    local hostName = Config.AutoShot.HostName
+    if type(hostName) == "string" and hostName ~= "" then
+        local plr = Players:FindFirstChild(hostName)
+        if plr and plr:IsA("Player") and plr ~= LocalPlayer then return plr end
+    end
+    return nil
+end
+
+-- Возвращает текущее число патронов у Tool хостера или nil.
+-- Источники по порядку: потомок "Ammo" (IntValue/NumberValue/StringValue с числом)
+-- на верхнем уровне, затем рекурсивно, затем атрибут "Ammo" у Tool.
+local function GetAutoShotAmmo(tool)
+    if not tool then return nil end
+    local ammo = tool:FindFirstChild("Ammo")
+    if not AutoShotIsNumericValue(ammo) then ammo = nil end
+    if not ammo then
+        local found = tool:FindFirstChild("Ammo", true)
+        if AutoShotIsNumericValue(found) then ammo = found end
+    end
+    if ammo then
+        local n = AutoShotToNumber(ammo.Value)
+        if n ~= nil then return n end
+    end
+    local attr = AutoShotToNumber(tool:GetAttribute("Ammo"))
+    if attr ~= nil then return attr end
+    return nil
+end
+
+-- Автоопределение оружия в руках для AutoShot: rev (Revolver) — 6 выстрелов,
+-- rev (Revolver) — 6 выстрелов, db (Double-Barrel SG) — 1 выстрел;
+-- для остальных оружий nil (решает слайдер/AllAmmo).
+local function AutoShotHasWord(n, word)
+    for w in string.gmatch(n, "[%w_]+") do
+        if w == word then return true end
+    end
+    return false
+end
+
+local function AutoShotWeaponShots(tool)
+    if not tool or not tool.Parent then return nil end
+    local n = string.lower(tool.Name)
+    if string.find(n, "double-barrel", 1, true) or string.find(n, "double barrel", 1, true)
+        or string.find(n, "doublebarrel", 1, true) or AutoShotHasWord(n, "db") then
+        return 1
+    end
+    if string.find(n, "revolver", 1, true) or AutoShotHasWord(n, "rev") then
+        return 6
+    end
+    return nil
+end
+
+local function AutoShotRandomDelaySeconds()
+    local minMs = ClampNumber(Config.AutoShot.MinDelayMs, 0, 500, 10)
+    local maxMs = ClampNumber(Config.AutoShot.MaxDelayMs, 0, 500, 60)
+    if maxMs < minMs then maxMs = minMs end
+    return (minMs + math.random() * (maxMs - minMs)) / 1000
+end
+
+local function AutoShotClick()
+    local mp = UIS:GetMouseLocation()
+    local x, y = mp.X, mp.Y
+    local downOk = pcall(function()
+        VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
+    end)
+    if not downOk then
+        local char = LocalPlayer.Character
+        local tool = char and char:FindFirstChildOfClass("Tool")
+        if tool then pcall(function() tool:Activate() end) end
+        return
+    end
+    task.wait(AUTOSHOT_HOLD_SECONDS)
+    pcall(function()
+        VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
+    end)
+end
+
+-- Active: тумблер Enabled работает всегда; в Hold-режиме с назначенной
+-- клавишей AutoShot дополнительно активен, пока клавиша зажата.
+local function AutoShotIsActive()
+    if Config.AutoShot.Enabled == true then return true end
+    if Config.AutoShot.KeyMode == "Hold" and Config.AutoShot.Key ~= nil then
+        local ok, down = pcall(function() return UIS:IsKeyDown(Config.AutoShot.Key) end)
+        return ok and down == true
+    end
+    return false
+end
+
+-- Визуальная подсветка квадратика "Enable AutoShot": горит, когда AutoShot
+-- реально активен (тумблер включён или в Hold-режиме зажата бинд-клавиша).
+AutoShotSyncEnabledVisual = function()
+    local setVisual = toggleVisualSetters["AutoShot_Enabled"]
+    if setVisual then setVisual(AutoShotIsActive()) end
+end
+
+local function AutoShotCancelReason(gen)
+    if gen ~= AutoShotGeneration then return "reset" end
+    if not AutoShotIsActive() then
+        if Config.AutoShot.KeyMode == "Hold" and not Config.AutoShot.Enabled and Config.AutoShot.Key ~= nil then
+            return "bind released"
+        end
+        return "AutoShot OFF"
+    end
+    if main and main.Visible then return "menu open" end
+    if listeningTarget ~= nil then return "keybind listening" end
+    if UIS:GetFocusedTextBox() ~= nil then return "textbox focused" end
+    return nil
+end
+
+local function AutoShotFireSeries(gen)
+    local delay = AutoShotRandomDelaySeconds()
+    AutoShotStats.state = string.format("waiting %.0f ms", delay * 1000)
+    task.wait(delay)
+    local reason = AutoShotCancelReason(gen)
+    if reason then
+        AutoShotStats.state = "cancelled: " .. reason
+        if gen == AutoShotGeneration then AutoShotBusy = false end
+        return
+    end
+
+    local equippedTool = GetEquippedTool()
+    local autoShots = AutoShotWeaponShots(equippedTool)
+    local shotsWanted = autoShots or math.floor(ClampNumber(Config.AutoShot.Shots, 1, 6, 6))
+    local shotDelay = ClampNumber(Config.AutoShot.ShotDelayMs, 0, 1000, 0) / 1000
+    local startAmmo = GetAutoShotAmmo(equippedTool)
+
+    if (Config.AutoShot.AllAmmo or autoShots ~= nil) and startAmmo ~= nil and startAmmo < 1 then
+        AutoShotStats.state = "cancelled: no ammo"
+        if gen == AutoShotGeneration then AutoShotBusy = false end
+        return
+    end
+
+    if startAmmo ~= nil and startAmmo >= 1 then
+        -- Режим по патронам нашего оружия. Клики не считаем вслепую: кликаем,
+        -- пока магазин не опустеет до нужного остатка, и повторяем клик, если
+        -- патрон ещё не списался (кулдаун/задержка регистрации выстрела).
+        local wanted = shotsWanted
+        if autoShots == nil and Config.AutoShot.AllAmmo then
+            wanted = math.floor(startAmmo)
+        end
+        if wanted > startAmmo then wanted = math.floor(startAmmo) end
+        if wanted < 1 then wanted = 1 end
+        local targetAmmo = startAmmo - wanted
+        local retry = shotDelay
+        if retry <= 0 then
+            retry = (Config.AutoShot.AllAmmo or autoShots ~= nil) and AUTOSHOT_CLICK_RETRY or 0.12
+        end
+        local deadline = os.clock() + 1.5 + wanted * 0.6
+        local lastClickAt = -1
+        local lastAmmo = startAmmo
+        local spent = 0
+
+        while os.clock() < deadline do
+            reason = AutoShotCancelReason(gen)
+            if reason then
+                AutoShotStats.state = "cancelled: " .. reason
+                break
+            end
+            if not IsLocalPlayerAlive() then
+                AutoShotStats.state = "cancelled: dead"
+                break
+            end
+            -- Без оружия в руках (или с ножом) выстрела не будет.
+            if not WeaponCheck() then
+                AutoShotStats.state = "cancelled: no weapon"
+                break
+            end
+
+            local cur = GetAutoShotAmmo(GetEquippedTool())
+            if cur == nil then
+                AutoShotStats.state = "stopped: ammo not readable"
+                break
+            end
+            if cur < lastAmmo then
+                spent += (lastAmmo - cur)
+                lastAmmo = cur
+                AutoShotStats.state = string.format("fired %d/%d (ammo %d)", spent, wanted, cur)
+            elseif cur > lastAmmo then
+                -- Магазин пополнился (перезарядка) — серию считаем завершённой.
+                break
+            end
+            if spent >= wanted or cur <= targetAmmo then break end
+
+            local now = os.clock()
+            if lastClickAt < 0 or (now - lastClickAt) >= retry then
+                lastClickAt = now
+                AutoShotStats.state = string.format("click %d/%d (ammo %d)", spent, wanted, cur)
+                AutoShotClick()
+                AutoShotStats.fired += 1
+            else
+                task.wait()
+            end
+        end
+    else
+        -- Ammo нашего оружия не читается — запасной режим: клики по слайдеру.
+        for i = 1, shotsWanted do
+            reason = AutoShotCancelReason(gen)
+            if reason then
+                AutoShotStats.state = "cancelled: " .. reason
+                break
+            end
+            if not IsLocalPlayerAlive() then
+                AutoShotStats.state = "cancelled: dead"
+                break
+            end
+            -- Без оружия в руках (или с ножом) выстрела не будет.
+            if not WeaponCheck() then
+                AutoShotStats.state = "cancelled: no weapon"
+                break
+            end
+
+            AutoShotStats.state = string.format("firing %d/%d", i, shotsWanted)
+            AutoShotClick()
+            AutoShotStats.fired += 1
+
+            if i < shotsWanted and shotDelay > 0 then
+                task.wait(shotDelay)
+            end
+        end
+    end
+
+    if gen == AutoShotGeneration then
+        AutoShotBusy = false
+    end
+end
+
+local function AutoShotUpdate()
+    if AutoShotSyncEnabledVisual then AutoShotSyncEnabledVisual() end
+
+    -- Автоопределение оружия в руках: rev => Shots count = 6, db => Shots count = 1.
+    local localTool = GetEquippedTool()
+    if localTool ~= AutoShotLocalTool then
+        AutoShotLocalTool = localTool
+        local autoShots = AutoShotWeaponShots(localTool)
+        if autoShots then
+            Config.AutoShot.Shots = autoShots
+            local setShots = sliderSetters["AutoShot_Shots"]
+            if setShots then setShots(autoShots, true) end
+        end
+    end
+
+    if not AutoShotIsActive() then
+        if AutoShotBusy or AutoShotCurrentTool ~= nil or next(AutoShotLastAmmo) ~= nil then
+            ResetAutoShotState()
+        end
+        return
+    end
+
+    local hoster = GetAutoShotHoster()
+    if not hoster then
+        if AutoShotCurrentTool ~= nil or next(AutoShotLastAmmo) ~= nil then
+            ClearAutoShotAmmo()
+        end
+        return
+    end
+
+    local char = hoster.Character
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if not tool then
+        if AutoShotCurrentTool ~= nil or next(AutoShotLastAmmo) ~= nil then
+            ClearAutoShotAmmo()
+        end
+        return
+    end
+
+    if AutoShotCurrentTool ~= tool then
+        ClearAutoShotAmmo()
+        AutoShotCurrentTool = tool
+    end
+
+    local curr = GetAutoShotAmmo(tool)
+    if curr == nil then
+        AutoShotLastAmmo[tool] = nil
+        return
+    end
+
+    local prev = AutoShotLastAmmo[tool]
+    AutoShotLastAmmo[tool] = curr
+
+    -- Патронов стало меньше => хостер выстрелил.
+    if prev ~= nil and curr < prev then
+        AutoShotStats.detected += 1
+        AutoShotStats.state = string.format("HOSTER SHOT (%s -> %s)", tostring(prev), tostring(curr))
+        print(string.format("[xastra autoshot] hoster shot: %s ammo %s -> %s", tool.Name, tostring(prev), tostring(curr)))
+        if not AutoShotBusy then
+            AutoShotBusy = true
+            AutoShotGeneration += 1
+            local gen = AutoShotGeneration
+            task.spawn(function()
+                AutoShotFireSeries(gen)
+            end)
+        end
+    end
+end
+
+local function CheckAutoShot()
+    AutoShotUpdate()
+end
+
+-- Список игроков для выбора хостера на странице AutoShot.
+function RefreshAutoShotHosts()
+    if not autoHostSec then return end
+    for _, item in ipairs(autoHostRows) do
+        if item and item.Parent then item:Destroy() end
+    end
+    table.clear(autoHostRows)
+    local count = 0
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            count += 1
+            local isSelected = (tonumber(Config.AutoShot.HostUserId) == plr.UserId)
+            local row = Instance.new("TextButton")
+            row.LayoutOrder = 10 + count
+            row.Size = UDim2.new(1, -4, 0, 28)
+            row.BackgroundColor3 = isSelected and C.Selected or C.Input
+            row.BorderSizePixel = 0
+            row.Text = "  " .. plr.Name .. " (" .. plr.DisplayName .. ")"
+            row.TextColor3 = isSelected and C.PinkLight or C.Text
+            row.TextSize = 10
+            row.Font = Enum.Font.GothamMedium
+            row.TextXAlignment = Enum.TextXAlignment.Left
+            row.TextTruncate = Enum.TextTruncate.AtEnd
+            row.AutoButtonColor = false
+            row.Parent = autoHostSec
+            corner(row, 4)
+            row.MouseButton1Click:Connect(function()
+                if tonumber(Config.AutoShot.HostUserId) == plr.UserId then
+                    Config.AutoShot.HostUserId = nil
+                    Config.AutoShot.HostName = nil
+                else
+                    Config.AutoShot.HostUserId = plr.UserId
+                    Config.AutoShot.HostName = plr.Name
+                end
+                if ResetAutoShotState then pcall(ResetAutoShotState) end
+                RefreshAutoShotHosts()
+            end)
+            table.insert(autoHostRows, row)
+        end
+    end
+    if count == 0 then
+        local emptyLbl = makeLabel(autoHostSec, "No other players on server", 10, C.Muted)
+        emptyLbl.LayoutOrder = 10
+        emptyLbl.Size = UDim2.new(1, -4, 0, 22)
+        table.insert(autoHostRows, emptyLbl)
+    end
+end
+
+RefreshAutoShotHosts()
+
+Players.PlayerAdded:Connect(function(plr)
+    if plr ~= LocalPlayer then
+        task.wait(0.5)
+        pcall(RefreshAutoShotHosts)
+    end
+end)
+Players.PlayerRemoving:Connect(function(plr)
+    if tonumber(Config.AutoShot.HostUserId) == plr.UserId then
+        pcall(ResetAutoShotState)
+    end
+    task.defer(function() pcall(RefreshAutoShotHosts) end)
+end)
+
+RunService.Heartbeat:Connect(CheckAutoShot)
+
 -- ====================== HOTKEYS ======================
 local function InputMatchesBind(input, bind)
     if bind == nil then return false end
@@ -2743,23 +3292,51 @@ local function InputMatchesBind(input, bind)
 end
 
 UIS.InputBegan:Connect(function(input, processed)
-    if listeningTarget and input.UserInputType == Enum.UserInputType.Keyboard then
-        if input.KeyCode ~= Enum.KeyCode.Unknown then
-            Config[listeningTarget] = input.KeyCode
+    if listeningTarget then
+        if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode ~= Enum.KeyCode.Unknown then
+            if listeningTarget == "AutoShotKey" then
+                Config.AutoShot.Key = input.KeyCode
+            else
+                Config[listeningTarget] = input.KeyCode
+            end
             local setBind = keybindSetters[listeningTarget]
             if setBind then setBind(input.KeyCode) end
             listeningTarget = nil
+            if ResetAutoShotState then pcall(ResetAutoShotState) end
         end
         return
     end
+    -- Hold-режим: квадратик Enable AutoShot загорается сразу при нажатии бинд-клавиши.
+    if Config.AutoShot.KeyMode == "Hold" and AutoShotSyncEnabledVisual
+        and InputMatchesBind(input, Config.AutoShot.Key) then
+        AutoShotSyncEnabledVisual()
+    end
+    -- Toggle-бинд AutoShot: срабатывает независимо от gameProcessedEvent
+    -- (если не открыт ввод текста), чтобы клавиша не «проглатывалась» игрой.
+    if Config.AutoShot.KeyMode ~= "Hold" and InputMatchesBind(input, Config.AutoShot.Key)
+        and not InputMatchesBind(input, Config.MenuKey) and not InputMatchesBind(input, Config.TriggerKey)
+        and UIS:GetFocusedTextBox() == nil then
+        local newVal = not Config.AutoShot.Enabled
+        Config.AutoShot.Enabled = newVal
+        local setAuto = toggleSetters["AutoShot_Enabled"]
+        if setAuto then setAuto(newVal, true) end
+        if ResetAutoShotState then pcall(ResetAutoShotState) end
+        return
+    end
     if processed then return end
-    if listeningTarget then return end
     if InputMatchesBind(input, Config.MenuKey) then
         main.Visible = not main.Visible
     elseif InputMatchesBind(input, Config.TriggerKey) then
         Config.Trigger.Active = not Config.Trigger.Active
         local setTrig = toggleSetters["Trigger_Active"]
         if setTrig then setTrig(Config.Trigger.Active, true) end
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if Config.AutoShot.KeyMode == "Hold" and AutoShotSyncEnabledVisual
+        and InputMatchesBind(input, Config.AutoShot.Key) then
+        AutoShotSyncEnabledVisual()
     end
 end)
 
