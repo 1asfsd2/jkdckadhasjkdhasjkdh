@@ -24,12 +24,18 @@ if type(RuntimeEnv.xastraSilentAimCleanup) == "function" then
     RuntimeEnv.xastraSilentAimCleanup = nil
 end
 
-local function SetGuiParent(gui)
-    local parent = nil
+-- gethui() возвращает скрытый контейнер (Instance), но в типах Madium указан
+-- как nil | string, поэтому приводим результат через any и проверяем typeof.
+local function GetHiddenUi()
     if typeof(gethui) == "function" then
-        local ok, h = pcall(gethui)
-        if ok then parent = h end
+        local ok, h = pcall(function() return (gethui :: any)() end)
+        if ok and typeof(h) == "Instance" then return h end
     end
+    return nil
+end
+
+local function SetGuiParent(gui)
+    local parent = GetHiddenUi()
     if not parent then parent = CoreGui end
     if parent then
         local ok = pcall(function() gui.Parent = parent end)
@@ -43,16 +49,26 @@ local function SetGuiParent(gui)
     return gui.Parent ~= nil
 end
 
-local oldGui = (typeof(gethui) == "function" and gethui():FindFirstChild("xastra"))
+local hiddenUi = GetHiddenUi()
+local oldGui = (hiddenUi and hiddenUi:FindFirstChild("xastra"))
     or CoreGui:FindFirstChild("xastra")
     or PlayerGui:FindFirstChild("xastra")
 if oldGui then oldGui:Destroy() end
 
-local oldAdmin = (typeof(gethui) == "function" and gethui():FindFirstChild("xastraAdmin"))
+local oldAdmin = (hiddenUi and hiddenUi:FindFirstChild("xastraAdmin"))
     or CoreGui:FindFirstChild("xastraAdmin")
     or PlayerGui:FindFirstChild("xastraAdmin")
 if oldAdmin then oldAdmin:Destroy() end
 
+
+-- Track this instance's event connections for full unload.
+local connections = {}
+local unloaded = false
+local function trackConnect(signal, callback)
+    local connection = signal:Connect(callback)
+    table.insert(connections, connection)
+    return connection
+end
 
 local C = {
     Background = Color3.fromRGB(13, 13, 13),
@@ -60,17 +76,18 @@ local C = {
     Panel = Color3.fromRGB(24, 24, 24),
     Input = Color3.fromRGB(16, 16, 16),
     Border = Color3.fromRGB(48, 48, 48),
-    Pink = Color3.fromRGB(120, 79, 151),
-    PinkLight = Color3.fromRGB(198, 174, 218),
+    Pink = Color3.fromRGB(103, 45, 181),
+    PinkLight = Color3.fromRGB(181, 133, 255),
     Text = Color3.fromRGB(225, 225, 225),
     Muted = Color3.fromRGB(155, 155, 155),
     Off = Color3.fromRGB(45, 45, 45),
-    Selected = Color3.fromRGB(36, 24, 45),
+    Selected = Color3.fromRGB(49, 23, 79),
 }
 
 
 local Config = {
     MenuKey = Enum.KeyCode.Delete,
+    UnloadKey = Enum.KeyCode.End,
     TriggerKey = nil,
     Trigger = {
         Active = false,
@@ -318,6 +335,7 @@ local MD = (function()
     end
 
     local function md_scanAll()
+        if unloaded then return end
         for _, player in ipairs(Players:GetPlayers()) do
             if player ~= lp then
                 local isMod, label = md_isMod(player)
@@ -329,16 +347,17 @@ local MD = (function()
         end
     end
 
-    RunService.Heartbeat:Connect(function()
+    trackConnect(RunService.Heartbeat, function()
         if tick() - (_S.ModDetector._lastScan or 0) > 0.1 then
             _S.ModDetector._lastScan = tick()
             -- ничего не делаем, ESP отключён
         end
     end)
 
-    Players.PlayerAdded:Connect(function(player)
+    trackConnect(Players.PlayerAdded, function(player)
         _S.ModDetector.cache[player.UserId] = nil
         task.wait(1.5)
+        if unloaded then return end
         local isMod, label = md_isMod(player)
         if isMod and not _S.ModDetector.notified[player.UserId] then
             _S.ModDetector.notified[player.UserId] = true
@@ -346,7 +365,7 @@ local MD = (function()
         end
     end)
 
-    Players.PlayerRemoving:Connect(function(player)
+    trackConnect(Players.PlayerRemoving, function(player)
         _S.ModDetector.cache[player.UserId] = nil
         _S.ModDetector.notified[player.UserId] = nil
     end)
@@ -354,6 +373,7 @@ local MD = (function()
     task.spawn(function()
         while gui and gui.Parent do
             task.wait(5)
+            if unloaded then break end
             for uid, _ in pairs(_S.ModDetector.cache) do
                 _S.ModDetector.cache[uid] = nil
             end
@@ -491,10 +511,10 @@ local function CreateAdminWindow()
         topBar.Parent = group
         local adminGradient = Instance.new("UIGradient")
         adminGradient.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(90, 110, 150)),
-            ColorSequenceKeypoint.new(0.35, Color3.fromRGB(155, 95, 140)),
-            ColorSequenceKeypoint.new(0.7, Color3.fromRGB(105, 145, 105)),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 150, 90))
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(65, 24, 120)),
+            ColorSequenceKeypoint.new(0.35, Color3.fromRGB(125, 48, 210)),
+            ColorSequenceKeypoint.new(0.7, Color3.fromRGB(91, 39, 170)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 83, 245))
         })
         adminGradient.Parent = topBar
         local logo = makeLabel(group, "◆", 22, C.PinkLight, Enum.Font.GothamMedium)
@@ -560,20 +580,20 @@ local function CreateAdminWindow()
         end)
         local dragging = false
         local dragStart, startPos
-        group.InputBegan:Connect(function(input)
+        trackConnect(group.InputBegan, function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 then
                 dragging = true
                 dragStart = input.Position
                 startPos = group.Position
             end
         end)
-        UIS.InputChanged:Connect(function(input)
+        trackConnect(UIS.InputChanged, function(input)
             if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
                 local delta = input.Position - dragStart
                 group.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
             end
         end)
-        UIS.InputEnded:Connect(function(input)
+        trackConnect(UIS.InputEnded, function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 then
                 dragging = false
             end
@@ -607,9 +627,9 @@ local function updateScale()
 end
 
 updateScale()
-workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(updateScale)
+trackConnect(workspace:GetPropertyChangedSignal("CurrentCamera"), updateScale)
 if workspace.CurrentCamera then
-    workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+    trackConnect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), updateScale)
 end
 
 local top = Instance.new("Frame")
@@ -621,10 +641,10 @@ top.BorderSizePixel = 0
 top.Parent = main
 local topGradient = Instance.new("UIGradient")
 topGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(90, 110, 150)),
-    ColorSequenceKeypoint.new(0.35, Color3.fromRGB(155, 95, 140)),
-    ColorSequenceKeypoint.new(0.7, Color3.fromRGB(105, 145, 105)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 150, 90))
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(65, 24, 120)),
+    ColorSequenceKeypoint.new(0.35, Color3.fromRGB(125, 48, 210)),
+    ColorSequenceKeypoint.new(0.7, Color3.fromRGB(91, 39, 170)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 83, 245))
 })
 topGradient.Parent = top
 
@@ -773,7 +793,7 @@ local function makeSection(parent, name, height)
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Parent = scroll
 
-    return scroll
+    return scroll, box
 end
 
 local function makeToggle(parent, id, labelText, default, onChange)
@@ -819,7 +839,7 @@ local function makeToggle(parent, id, labelText, default, onChange)
     toggleSetters[id] = setValue
     toggleVisualSetters[id] = setVisual
 
-    row.MouseButton1Click:Connect(function()
+    trackConnect(row.MouseButton1Click, function()
         setValue(not currentVal, false)
     end)
 
@@ -880,20 +900,20 @@ local function makeSlider(parent, id, labelText, min, max, default, suffix, onCh
         applyValue(min + (max - min) * ratio, false)
     end
 
-    bar.InputBegan:Connect(function(input)
+    trackConnect(bar.InputBegan, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 then
             dragging = true
             setFromX(input.Position.X)
         end
     end)
 
-    UIS.InputChanged:Connect(function(input)
+    trackConnect(UIS.InputChanged, function(input)
         if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
             setFromX(input.Position.X)
         end
     end)
 
-    UIS.InputEnded:Connect(function(input)
+    trackConnect(UIS.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 then
             dragging = false
         end
@@ -914,13 +934,50 @@ local function makeButton(parent, text, onClick)
     corner(btn, 4)
     outline(btn, C.Border)
 
-    btn.MouseEnter:Connect(function() btn.BackgroundColor3 = C.Off end)
-    btn.MouseLeave:Connect(function() btn.BackgroundColor3 = C.Input end)
-    btn.MouseButton1Click:Connect(function()
+    trackConnect(btn.MouseEnter, function() btn.BackgroundColor3 = C.Off end)
+    trackConnect(btn.MouseLeave, function() btn.BackgroundColor3 = C.Input end)
+    trackConnect(btn.MouseButton1Click, function()
         if onClick then onClick(btn) end
     end)
 
     return btn
+end
+
+-- ====================== БОКОВЫЕ КНОПКИ МЫШИ (Mouse4/Mouse5) ======================
+-- В актуальном Roblox Enum.UserInputType не содержит MouseButton4/5, поэтому
+-- обращаться к ним напрямую нельзя (скрипт упадёт при загрузке). Если
+-- экзекутор всё же добавил эти члены в Enum — боковые кнопки работают как
+-- обычные бинды; если нет — остаются клавиши клавиатуры.
+local function ProbeEnumItem(enumTable, name)
+    if enumTable == nil then return nil end
+    local ok, item = pcall(function() return enumTable[name] end)
+    if ok and typeof(item) == "EnumItem" then return item end
+    return nil
+end
+local EnumMouseBind4 = ProbeEnumItem(Enum.UserInputType, "MouseButton4")
+local EnumMouseBind5 = ProbeEnumItem(Enum.UserInputType, "MouseButton5")
+
+-- Значение бинда для боковой кнопки: EnumItem, если он есть в окружении, иначе nil.
+local function MouseBindValue(mouseNum)
+    if mouseNum == 4 and EnumMouseBind4 then return EnumMouseBind4 end
+    if mouseNum == 5 and EnumMouseBind5 then return EnumMouseBind5 end
+    return nil
+end
+
+-- Отображаемое имя бинда: клавиши как есть, кнопки мыши — Mouse1..MouseN.
+-- Имя берём из bind.Name: прямое обращение к Enum.UserInputType.MouseButton4
+-- падает в актуальном Roblox, где такого члена нет ("MouseButton4 is not a
+-- valid member of Enum.UserInputType"), и роняет всё меню на этапе сборки.
+local function BindDisplayName(bind)
+    if not bind then return "None" end
+    local name = nil
+    pcall(function() name = bind.Name end)
+    if type(name) ~= "string" or name == "" then
+        return tostring(bind)
+    end
+    local mouseNum = string.match(name, "^MouseButton(%d+)$")
+    if mouseNum then return "Mouse" .. mouseNum end
+    return name
 end
 
 local function makeKeybind(parent, id, labelText, defaultKey)
@@ -928,15 +985,15 @@ local function makeKeybind(parent, id, labelText, defaultKey)
     lbl.Size = UDim2.new(1, -4, 0, 16)
 
     local btn
-    btn = makeButton(parent, "Bind: " .. (defaultKey and defaultKey.Name or "None"), function()
+    btn = makeButton(parent, "Bind: " .. BindDisplayName(defaultKey), function()
         listeningTarget = id
-        btn.Text = "Press any key..."
+        btn.Text = "Press key or mouse button..."
         btn.TextColor3 = C.PinkLight
     end)
 
     keybindSetters[id] = function(newKey)
         if newKey then
-            btn.Text = "Bind: " .. newKey.Name
+            btn.Text = "Bind: " .. BindDisplayName(newKey)
         else
             btn.Text = "Bind: None"
         end
@@ -968,9 +1025,12 @@ local function makeTextBox(parent, placeholder)
     return box
 end
 -- Forward declarations: страница AutoShot строится до определения своей логики.
-local RefreshAutoShotHosts = nil
-local ResetAutoShotState = nil
-local AutoShotSyncEnabledVisual = nil
+-- Аннотация any нужна, чтобы Luau-LSP не считал эти переменные навсегда nil.
+local RefreshAutoShotHosts: any = nil
+local ResetAutoShotState: any = nil
+local AutoShotSyncEnabledVisual: any = nil
+local AutoShotHeld = false
+local AutoShotPollSeen = false
 
 local wCol1, wCol2 = makePage("Weapons")
 local triggerSec = makeSection(wCol1, "Trigger", 390)
@@ -1037,11 +1097,13 @@ local playerHeader = makeLabel(playersSec, "SERVER PLAYERS:", 9, C.PinkLight, En
 playerHeader.Size = UDim2.new(1, -4, 0, 18)
 local SpectateTarget = nil
 local AimTracks = {}
+local trackAttachments = {}
 local playerRows = {}
 local function TeleportToPlayer(plr)
     if not plr or not plr.Character or not LocalPlayer.Character then return end
-    local root = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    local target = plr.Character:FindFirstChild("HumanoidRootPart")
+    -- FindFirstChild типизирован как Instance?, поэтому для Luau-LSP приводим к any.
+    local root = (LocalPlayer.Character:FindFirstChild("HumanoidRootPart") :: any)
+    local target = (plr.Character:FindFirstChild("HumanoidRootPart") :: any)
     if root and target then
         root.CFrame = target.CFrame * CFrame.new(0, 0, 3)
         root.AssemblyLinearVelocity = Vector3.zero
@@ -1075,6 +1137,8 @@ local function ToggleAimTrack(plr)
         beam.Parent = plr.Character
         local a0 = Instance.new("Attachment", head)
         local a1 = Instance.new("Attachment", workspace.Terrain)
+        table.insert(trackAttachments, a0)
+        table.insert(trackAttachments, a1)
         beam.Attachment0 = a0
         beam.Attachment1 = a1
         beam.Width0 = 0.1
@@ -1120,7 +1184,7 @@ local function RefreshPlayers()
             nameBtn.TextXAlignment = Enum.TextXAlignment.Left
             nameBtn.TextTruncate = Enum.TextTruncate.AtEnd
             nameBtn.Parent = row
-            nameBtn.MouseButton1Click:Connect(function()
+            trackConnect(nameBtn.MouseButton1Click, function()
                 Config.Targeting.Selected[plr.Name] = not Config.Targeting.Selected[plr.Name]
                 RefreshPlayers()
             end)
@@ -1132,7 +1196,7 @@ local function RefreshPlayers()
             trackBtn.TextSize = 11
             trackBtn.Parent = row
             corner(trackBtn, 4)
-            trackBtn.MouseButton1Click:Connect(function()
+            trackConnect(trackBtn.MouseButton1Click, function()
                 ToggleAimTrack(plr)
                 RefreshPlayers()
             end)
@@ -1144,7 +1208,7 @@ local function RefreshPlayers()
             specBtn.TextSize = 11
             specBtn.Parent = row
             corner(specBtn, 4)
-            specBtn.MouseButton1Click:Connect(function()
+            trackConnect(specBtn.MouseButton1Click, function()
                 ToggleSpectate(plr)
                 RefreshPlayers()
             end)
@@ -1157,7 +1221,7 @@ local function RefreshPlayers()
             tpBtn.TextSize = 11
             tpBtn.Parent = row
             corner(tpBtn, 4)
-            tpBtn.MouseButton1Click:Connect(function()
+            trackConnect(tpBtn.MouseButton1Click, function()
                 TeleportToPlayer(plr)
             end)
             table.insert(playerRows, row)
@@ -1170,11 +1234,11 @@ local function RefreshPlayers()
     end
 end
 RefreshPlayers()
-Players.PlayerAdded:Connect(function()
+trackConnect(Players.PlayerAdded, function()
     task.wait(0.5)
     RefreshPlayers()
 end)
-Players.PlayerRemoving:Connect(function(plr)
+trackConnect(Players.PlayerRemoving, function(plr)
     if AimTracks[plr.UserId] then
         pcall(function() AimTracks[plr.UserId]:Destroy() end)
         AimTracks[plr.UserId] = nil
@@ -1192,8 +1256,10 @@ makeToggle(modSec, "Settings_AdminList", "Admin List", Config.AdminList.Enabled,
         pcall(DestroyAdminWindow)
     end
 end)
+local UnloadScript
 local bindSec = makeSection(sCol2, "Menu", 220)
 makeKeybind(bindSec, "MenuKey", "Menu toggle bind:", Config.MenuKey)
+makeKeybind(bindSec, "UnloadKey", "Unload script bind:", Config.UnloadKey)
 local cfgCol1, cfgCol2 = makePage("Configs")
 local CONFIG_FOLDER = "xastra_Configs"
 local CONFIG_SELECTED_LIMIT = 256
@@ -1262,15 +1328,40 @@ local function AsBool(value, fallback)
     return fallback
 end
 
-local function ParseKeyCode(value, fallback)
-    if typeof(value) == "EnumItem" and value.EnumType == Enum.KeyCode then
-        return value
+-- Бинд: клавиша (Enum.KeyCode) или кнопка мыши (Enum.UserInputType.MouseButtonN).
+local function ParseBind(value, fallback)
+    if typeof(value) == "EnumItem" then
+        if value.EnumType == Enum.KeyCode or value.EnumType == Enum.UserInputType then
+            return value
+        end
+        return fallback
     end
     if type(value) == "string" then
-        local name = value:match("Enum%.KeyCode%.(.+)") or value
-        if name and name ~= "" then
-            local ok, key = pcall(function() return Enum.KeyCode[name] end)
-            if ok and typeof(key) == "EnumItem" then return key end
+        local s = value:gsub("^%s+", ""):gsub("%s+$", "")
+        if s ~= "" then
+            -- Короткая запись "Mouse4"/"Mouse5" для экзекуторов с боковыми кнопками.
+            local shortNum = string.match(s, "^Mouse(%d+)$")
+            if shortNum and (shortNum == "4" or shortNum == "5") then
+                return MouseBindValue(tonumber(shortNum)) or fallback
+            end
+            local enumName, itemName = string.match(s, "^Enum%.([%w_]+)%.(.+)$")
+            if enumName == "UserInputType" then
+                local ok, item = pcall(function() return Enum.UserInputType[itemName] end)
+                if ok and typeof(item) == "EnumItem" then return item end
+                return fallback
+            elseif enumName == "KeyCode" or enumName == nil then
+                local name = itemName or s
+                local ok, item = pcall(function() return Enum.KeyCode[name] end)
+                if ok and typeof(item) == "EnumItem" then return item end
+                if enumName == nil then
+                    local num = string.match(name, "^MouseButton(%d+)$")
+                    if num and (num == "4" or num == "5") then
+                        return MouseBindValue(tonumber(num)) or fallback
+                    end
+                    local okMouse, mouseItem = pcall(function() return Enum.UserInputType[name] end)
+                    if okMouse and typeof(mouseItem) == "EnumItem" then return mouseItem end
+                end
+            end
         end
     end
     return fallback
@@ -1379,6 +1470,7 @@ local function BuildConfigData()
     return {
         Version = 5,
         MenuKey = tostring(Config.MenuKey),
+        UnloadKey = tostring(Config.UnloadKey),
         TriggerKey = Config.TriggerKey and tostring(Config.TriggerKey) or nil,
         Trigger = {
             Active = Config.Trigger.Active == true,
@@ -1437,9 +1529,10 @@ end
 
 local function ApplyConfigData(data)
     if type(data) ~= "table" then return false end
-    Config.MenuKey = ParseKeyCode(data.MenuKey, Config.MenuKey)
+    Config.MenuKey = ParseBind(data.MenuKey, Config.MenuKey)
+    Config.UnloadKey = ParseBind(data.UnloadKey, Config.UnloadKey)
     if data.TriggerKey ~= nil then
-        Config.TriggerKey = ParseKeyCode(data.TriggerKey, nil)
+        Config.TriggerKey = ParseBind(data.TriggerKey, nil)
     else
         Config.TriggerKey = nil
     end
@@ -1487,7 +1580,12 @@ local function ApplyConfigData(data)
         Config.AutoShot.Shots = ClampNumber(autos.Shots, 1, 6, Config.AutoShot.Shots)
         Config.AutoShot.ShotDelayMs = ClampNumber(autos.ShotDelayMs, 0, 1000, Config.AutoShot.ShotDelayMs)
         Config.AutoShot.AllAmmo = AsBool(autos.AllAmmo, Config.AutoShot.AllAmmo)
-        Config.AutoShot.Key = ParseKeyCode(autos.Key, Config.AutoShot.Key)
+        if autos.Key ~= nil then
+            -- Если в конфиге бинд-мышь (MouseButton4/5), которого нет в этом
+            -- экзекуторе/версии Roblox, оставляем AutoShot без бинда, а не
+            -- подставляем случайную старую клавишу.
+            Config.AutoShot.Key = ParseBind(autos.Key, nil)
+        end
         Config.AutoShot.KeyMode = (autos.KeyMode == "Toggle") and "Toggle" or "Hold"
     end
 
@@ -1524,6 +1622,8 @@ local function ApplyConfigData(data)
 end
 
 local function SyncUI()
+    AutoShotHeld = false
+    AutoShotPollSeen = false
     local function applyToggle(id, value)
         local setter = toggleSetters[id]
         if type(setter) == "function" then pcall(setter, value == true, true) end
@@ -1565,12 +1665,14 @@ local function SyncUI()
     applyToggle("Players_TargetAll", Config.Targeting.TargetAll)
     applyToggle("Settings_AdminList", Config.AdminList.Enabled)
     applyKeybind("MenuKey", Config.MenuKey)
+    applyKeybind("UnloadKey", Config.UnloadKey)
     if Config.AdminList.Enabled then
         pcall(CreateAdminWindow)
     else
         pcall(DestroyAdminWindow)
     end
     if ResetAutoShotState then pcall(ResetAutoShotState) end
+    if AutoShotSyncEnabledVisual then AutoShotSyncEnabledVisual() end
     if RefreshAutoShotHosts then pcall(RefreshAutoShotHosts) end
     pcall(RefreshPlayers)
 end
@@ -1596,7 +1698,7 @@ local function RefreshConfigs()
         itemBtn.AutoButtonColor = false
         itemBtn.Parent = cfgListSec
         corner(itemBtn, 4)
-        itemBtn.MouseButton1Click:Connect(function()
+        trackConnect(itemBtn.MouseButton1Click, function()
             selectedConfigName = fn
             cfgNameInput.Text = fn
             RefreshConfigs()
@@ -1647,26 +1749,57 @@ end)
 RefreshConfigs()
 
 local autoCol1, autoCol2 = makePage("AutoShot")
-local autoHostSec = makeSection(autoCol1, "AutoShot", 420)
+local autoHostSec, autoHostBox = makeSection(autoCol1, "AutoShot", 190)
+-- Separate bordered panels, stacked in the left column.
+autoHostBox.LayoutOrder = 1
+autoHostBox.Size = UDim2.new(1, 0, 0, 190)
 makeToggle(autoHostSec, "AutoShot_Enabled", "Enable AutoShot", Config.AutoShot.Enabled, function(v)
+    -- В Hold-режиме с назначенным биндом квадратик — индикатор удержания:
+    -- клик по нему не включает AutoShot постоянно.
+    if Config.AutoShot.KeyMode == "Hold" and Config.AutoShot.Key ~= nil then
+        Config.AutoShot.Enabled = false
+        local setAuto = toggleSetters["AutoShot_Enabled"]
+        if setAuto then setAuto(false, true) end
+        if AutoShotSyncEnabledVisual then AutoShotSyncEnabledVisual() end
+        return
+    end
     Config.AutoShot.Enabled = v
     if ResetAutoShotState then pcall(ResetAutoShotState) end
+    if AutoShotSyncEnabledVisual then AutoShotSyncEnabledVisual() end
 end)
 makeKeybind(autoHostSec, "AutoShotKey", "AutoShot bind:", Config.AutoShot.Key)
 do
-    -- Выпадающий список режима бинда: клик по кнопке открывает под ней Hold / Toggle.
-    local modeBtn
-    local modeOpts = {}
-    local function applyModeUI(isHold, silent)
-        modeBtn.Text = "Bind mode: " .. (isHold and "Hold" or "Toggle")
-        for _, opt in ipairs(modeOpts) do
-            opt.btn.Visible = false
-            opt.btn.Text = (opt.hold == isHold and "> " or "  ") .. opt.label
+    -- Bind mode card: title and two outlined choices.
+    local holder = Instance.new("Frame")
+    holder.Name = "BindModeCard"
+    holder.Size = UDim2.new(1, -4, 0, 76)
+    holder.BackgroundColor3 = Color3.fromRGB(20, 20, 22)
+    holder.BorderSizePixel = 0
+    holder.Parent = autoHostSec
+    corner(holder, 6)
+
+    local heading = makeLabel(holder, "Bind mode", 11, C.Text, Enum.Font.Gotham)
+    heading.Position = UDim2.fromOffset(10, 7)
+    heading.Size = UDim2.new(1, -20, 0, 18)
+
+    local opts = {}
+    local currentMode = Config.AutoShot.KeyMode
+    local function updateVisual()
+        for _, opt in ipairs(opts) do
+            local active = currentMode == opt.mode
+            opt.button.BackgroundColor3 = active and Color3.fromRGB(57, 35, 72) or Color3.fromRGB(23, 23, 25)
+            opt.button.TextColor3 = active and Color3.fromRGB(238, 221, 255) or Color3.fromRGB(180, 180, 185)
+            opt.stroke.Color = active and Color3.fromRGB(172, 119, 222) or Color3.fromRGB(54, 54, 58)
         end
+    end
+    local function applyModeUI(isHold, silent)
+        currentMode = isHold and "Hold" or "Toggle"
+        updateVisual()
         if silent then return end
-        Config.AutoShot.KeyMode = isHold and "Hold" or "Toggle"
+        Config.AutoShot.KeyMode = currentMode
+        AutoShotHeld = false
+        AutoShotPollSeen = false
         if isHold then
-            -- В Hold-режиме AutoShot активен только пока зажата клавиша.
             Config.AutoShot.Enabled = false
             local setAuto = toggleSetters["AutoShot_Enabled"]
             if setAuto then setAuto(false, true) end
@@ -1674,23 +1807,34 @@ do
         if ResetAutoShotState then pcall(ResetAutoShotState) end
         if AutoShotSyncEnabledVisual then AutoShotSyncEnabledVisual() end
     end
-    modeBtn = makeButton(autoHostSec, "Bind mode: Hold", function()
-        local show = not modeOpts[1].btn.Visible
-        for _, opt in ipairs(modeOpts) do opt.btn.Visible = show end
-    end)
-    for _, entry in ipairs({ { label = "Hold", hold = true }, { label = "Toggle", hold = false } }) do
-        local btn = makeButton(autoHostSec, "  " .. entry.label, function()
-            applyModeUI(entry.hold, false)
+    for i, mode in ipairs({"Hold", "Toggle"}) do
+        local btn = Instance.new("TextButton")
+        btn.Name = mode
+        btn.Size = UDim2.new(0.5, -12, 0, 36)
+        btn.Position = UDim2.new((i - 1) * 0.5, i == 1 and 10 or 2, 0, 32)
+        btn.BorderSizePixel = 0
+        btn.Text = mode
+        btn.TextSize = 12
+        btn.Font = Enum.Font.Gotham
+        btn.AutoButtonColor = false
+        btn.Parent = holder
+        corner(btn, 4)
+        local stroke = Instance.new("UIStroke")
+        stroke.Thickness = 1
+        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        stroke.Parent = btn
+        table.insert(opts, {mode = mode, button = btn, stroke = stroke})
+        trackConnect(btn.MouseButton1Click, function()
+            if currentMode ~= mode then applyModeUI(mode == "Hold", false) end
         end)
-        btn.Visible = false
-        table.insert(modeOpts, { btn = btn, label = entry.label, hold = entry.hold })
     end
     toggleSetters["AutoShot_KeyHold"] = applyModeUI
     applyModeUI(Config.AutoShot.KeyMode == "Hold", true)
 end
-local autoHostHeader = makeLabel(autoHostSec, "SELECT HOSTER (3RD PLAYER):", 9, C.PinkLight, Enum.Font.GothamMedium)
-autoHostHeader.LayoutOrder = 1
-autoHostHeader.Size = UDim2.new(1, -4, 0, 18)
+
+local hostListSec, hostListBox = makeSection(autoCol1, "Select hosters", 0)
+hostListBox.LayoutOrder = 2
+hostListBox.Size = UDim2.new(1, 0, 1, -200)
 local autoHostRows = {}
 
 local autoTimingSec = makeSection(autoCol2, "Timing", 380)
@@ -1712,7 +1856,7 @@ end)
 
 local navData = {
     { name = "Weapons",  icon = "rbxassetid://117585371853916", fallback = "W" },
-    { name = "AutoShot", icon = "rbxassetid://111172753260276",                              fallback = "A" },
+    { name = "AutoShot", icon = "rbxassetid://111172753260276", fallback = "A" },
     { name = "ESP",      icon = "rbxassetid://129271961043125", fallback = "E" },
     { name = "Settings", icon = "rbxassetid://89134236346107",  fallback = "S" },
     { name = "Configs",  icon = "rbxassetid://128242480044081", fallback = "C" },
@@ -1781,7 +1925,7 @@ for index, item in ipairs(navData) do
     activeBar.Parent = button
     corner(activeBar, 3)
     navButtons[item.name] = button
-    button.MouseButton1Click:Connect(function() showPage(item.name) end)
+    trackConnect(button.MouseButton1Click, function() showPage(item.name) end)
 end
 showPage("Weapons")
 local dragging = false
@@ -1792,8 +1936,8 @@ local function beginDrag(input)
     dragStart = input.Position
     startPosition = main.Position
 end
-top.InputBegan:Connect(beginDrag)
-UIS.InputChanged:Connect(function(input)
+trackConnect(top.InputBegan, beginDrag)
+trackConnect(UIS.InputChanged, function(input)
     if not dragging or input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
     local delta = input.Position - dragStart
     local camera = workspace.CurrentCamera
@@ -1807,7 +1951,7 @@ UIS.InputChanged:Connect(function(input)
     local y = math.clamp(startPosition.Y.Offset + delta.Y, -maxY, maxY)
     main.Position = UDim2.new(0.5, x, 0.5, y)
 end)
-UIS.InputEnded:Connect(function(input)
+trackConnect(UIS.InputEnded, function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
 end)
 
@@ -1913,6 +2057,8 @@ end
 local function IsHoldingKnife()
     return IsKnifeTool(GetEquippedTool())
 end
+-- Экспорт наружу (getgenv/_G), чтобы хелпер не считался неиспользуемым и был доступен другим скриптам.
+RuntimeEnv.xastraIsHoldingKnife = IsHoldingKnife
 
 -- Weapon Check: разрешает работу Silent Aim и Triggerbot только когда в руках
 -- есть оружие (Tool), и это не нож. Пустые руки => функции не работают.
@@ -2215,7 +2361,7 @@ local function GetSilentAimTarget()
 
         -- Дешёвый отсев до перебора хитбоксов: корень модели должен быть на
         -- экране и рядом с курсором (радиус круга + запас на рост/конечности).
-        local rootPart = char:FindFirstChild("HumanoidRootPart")
+        local rootPart = (char:FindFirstChild("HumanoidRootPart") :: any)
         if rootPart then
             local rp, rOnScreen = cam:WorldToViewportPoint(rootPart.Position)
             if not rOnScreen or rp.Z <= 0 then continue end
@@ -2496,7 +2642,7 @@ else
     print("[xastra][SilentAim] bridges: " .. tostring(silentBridgeCount))
 end
 
-local SilentRenderConn = RunService.RenderStepped:Connect(function()
+local SilentRenderConn = trackConnect(RunService.RenderStepped, function()
     if SilentDisposed then return end
     if Config.SilentAim.Enabled == true and SilentAimActive() then
         pcall(GetSilentAimTarget)
@@ -2563,13 +2709,13 @@ if IsDrawingSupported then
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LocalPlayer then CreateDrawingESP(plr) end
     end
-    Players.PlayerAdded:Connect(function(plr)
+    trackConnect(Players.PlayerAdded, function(plr)
         if plr ~= LocalPlayer then CreateDrawingESP(plr) end
     end)
-    Players.PlayerRemoving:Connect(RemoveDrawingESP)
+    trackConnect(Players.PlayerRemoving, RemoveDrawingESP)
 end
 
-RunService.RenderStepped:Connect(function()
+trackConnect(RunService.RenderStepped, function()
     if not gui or not gui.Parent then return end
     local Camera = workspace.CurrentCamera
     if not Camera then return end
@@ -2738,7 +2884,7 @@ local function TriggerScan(maxDist, camPos)
         if plr ~= LocalPlayer and IsTargeted(plr) and (not myTeam or plr.Team ~= myTeam) then
             local char = plr.Character
             if char then
-                local root = char:FindFirstChild("HumanoidRootPart")
+                local root = (char:FindFirstChild("HumanoidRootPart") :: any)
                 if root and (root.Position - origin).Magnitude <= maxDist then
                     local rootScreen = cam:WorldToViewportPoint(root.Position)
                     if rootScreen and rootScreen.Z > 0
@@ -2805,7 +2951,7 @@ local function TriggerFire(clickX, clickY)
     end
 end
 
-RunService.RenderStepped:Connect(function()
+trackConnect(RunService.RenderStepped, function()
     if not Config.Trigger.Active then
         return
     end
@@ -2871,16 +3017,16 @@ end)
 
 -- ====================== AUTOSHOT (1v1 HOSTER REACTION) ======================
 -- Хостер — выбранный через меню игрок (3-й игрок между дуэлянтами).
--- Его выстрел определяется по уменьшению Ammo (IntValue/NumberValue либо
--- атрибут "Ammo") в экипированном Tool — тот же признак, что в META V3.
+-- Его выстрел определяется по уменьшению Ammo (IntValue/NumberValue/StringValue
+-- либо атрибут "Ammo") в экипированном Tool — тот же признак, что в META V3.
 -- После выстрела хостера ждём случайную задержку [MinDelayMs..MaxDelayMs]
--- и делаем серию из Shots кликов с паузой ShotDelayMs между ними.
+-- и делаем серию из Shots выстрелов с паузой ShotDelayMs между ними.
 local AUTOSHOT_HOLD_SECONDS = 0.005
--- Как часто повторять клик, если патрон ещё не списался (игра отбрасывает
--- клики, попавшие в кулдаун оружия). В записи с револьвера: выстрел
--- засчитывается примерно через 0.18 с после клика, а клики чаще ~0.18 с
--- игра игнорирует — поэтому кликаем с повтором, пока магазин не опустеет.
+-- Как часто повторять попытку выстрела, пока патрон не списался.
 local AUTOSHOT_CLICK_RETRY = 0.015
+-- Сколько ждать списания патрона, прежде чем сменить способ выстрела
+-- (Tool:Activate() <-> синтетический клик мышью).
+local AUTOSHOT_FALLBACK_GRACE = 0.3
 local AutoShotLastAmmo = setmetatable({}, { __mode = "k" })
 local AutoShotCurrentTool = nil
 local AutoShotLocalTool = nil
@@ -2890,7 +3036,13 @@ local AutoShotStats = { detected = 0, fired = 0, state = "idle" }
 
 local function AutoShotToNumber(v)
     if type(v) == "number" then return v end
-    if type(v) == "string" then return tonumber(v) end
+    if type(v) == "string" then
+        local n = tonumber(v)
+        if n ~= nil then return n end
+        -- StringValue вида "6/6" или "6 / 30": берём ведущее число.
+        local digits = string.match(v :: string, "^%s*(-?%d+%.?%d*)")
+        if digits then return tonumber(digits) end
+    end
     return nil
 end
 
@@ -2916,39 +3068,38 @@ local function GetAutoShotHoster()
     if hostId then
         local plr = Players:GetPlayerByUserId(hostId)
         if plr and plr ~= LocalPlayer then return plr end
-        return nil
     end
     local hostName = Config.AutoShot.HostName
     if type(hostName) == "string" and hostName ~= "" then
         local plr = Players:FindFirstChild(hostName)
-        if plr and plr:IsA("Player") and plr ~= LocalPlayer then return plr end
+        if plr and plr:IsA("Player") and plr ~= LocalPlayer then
+            -- UserId из старого конфига мог не найтись на этом сервере —
+            -- привязываем выбор к найденному по имени игроку.
+            Config.AutoShot.HostUserId = plr.UserId
+            return plr
+        end
     end
     return nil
 end
 
--- Возвращает текущее число патронов у Tool хостера или nil.
--- Источники по порядку: потомок "Ammo" (IntValue/NumberValue/StringValue с числом)
--- на верхнем уровне, затем рекурсивно, затем атрибут "Ammo" у Tool.
+-- Читаем патроны экипированного Tool: объект "Ammo" (IntValue/NumberValue/
+-- StringValue, включая вложенные) либо атрибут "Ammo".
 local function GetAutoShotAmmo(tool)
     if not tool then return nil end
     local ammo = tool:FindFirstChild("Ammo")
-    if not AutoShotIsNumericValue(ammo) then ammo = nil end
-    if not ammo then
+    if not AutoShotIsNumericValue(ammo) then
         local found = tool:FindFirstChild("Ammo", true)
-        if AutoShotIsNumericValue(found) then ammo = found end
+        if AutoShotIsNumericValue(found) then ammo = found else ammo = nil end
     end
     if ammo then
         local n = AutoShotToNumber(ammo.Value)
         if n ~= nil then return n end
     end
-    local attr = AutoShotToNumber(tool:GetAttribute("Ammo"))
-    if attr ~= nil then return attr end
-    return nil
+    return AutoShotToNumber(tool:GetAttribute("Ammo"))
 end
 
--- Автоопределение оружия в руках для AutoShot: rev (Revolver) — 6 выстрелов,
--- rev (Revolver) — 6 выстрелов, db (Double-Barrel SG) — 1 выстрел;
--- для остальных оружий nil (решает слайдер/AllAmmo).
+-- Автоопределение оружия в руках для AutoShot: rev (Revolver) -> 6 выстрелов,
+-- db (Double-Barrel SG) -> 1 выстрел; остальное -> nil (слайдер/AllAmmo).
 local function AutoShotHasWord(n, word)
     for w in string.gmatch(n, "[%w_]+") do
         if w == word then return true end
@@ -2976,37 +3127,69 @@ local function AutoShotRandomDelaySeconds()
     return (minMs + math.random() * (maxMs - minMs)) / 1000
 end
 
-local function AutoShotClick()
+-- Основной выстрел: Tool:Activate() не зависит от положения курсора и от
+-- открытого меню (синтетический клик в этом случае может попасть по кнопке
+-- меню, а не по игре). Возвращает true, если вызов прошёл без ошибки.
+local function AutoShotActivateTool()
+    local tool = GetEquippedTool()
+    if not tool then return false end
+    local ok = pcall(function() tool:Activate() end)
+    return ok
+end
+
+-- Запасной выстрел: синтетический клик ЛКМ в текущей позиции курсора.
+local function AutoShotClickVirtual()
     local mp = UIS:GetMouseLocation()
     local x, y = mp.X, mp.Y
-    local downOk = pcall(function()
+    local okDown = pcall(function()
         VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
     end)
-    if not downOk then
-        local char = LocalPlayer.Character
-        local tool = char and char:FindFirstChildOfClass("Tool")
-        if tool then pcall(function() tool:Activate() end) end
-        return
-    end
+    if not okDown then return false end
     task.wait(AUTOSHOT_HOLD_SECONDS)
     pcall(function()
         VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
     end)
+    return true
 end
 
--- Active: тумблер Enabled работает всегда; в Hold-режиме с назначенной
--- клавишей AutoShot дополнительно активен, пока клавиша зажата.
+-- Один выстрел без обратной связи по патронам: Activate, иначе клик.
+local function AutoShotClick()
+    if AutoShotActivateTool() then return true end
+    return AutoShotClickVirtual()
+end
+
+-- Кнопка мыши (Enum.UserInputType) или клавиша (Enum.KeyCode).
+local function AutoShotIsMouseBind(bind)
+    return typeof(bind) == "EnumItem" and bind.EnumType == Enum.UserInputType
+end
+
+-- Зажата ли назначенная клавиша/кнопка мыши прямо сейчас.
+local function AutoShotBindDown()
+    local bind = Config.AutoShot.Key
+    if bind == nil then return false end
+    if typeof(bind) ~= "EnumItem" then return false end
+    local ok, down = pcall(function()
+        if AutoShotIsMouseBind(bind) then
+            return UIS:IsMouseButtonPressed(bind)
+        end
+        return UIS:IsKeyDown(bind)
+    end)
+    return ok and down == true
+end
+
+-- Активность AutoShot:
+--  * Hold с назначенным биндом - только пока бинд зажат (AutoShotHeld ставится
+--    в InputBegan/InputEnded, AutoShotBindDown - опрос);
+--  * Hold без бинда и Toggle - по тумблеру Enable AutoShot.
 local function AutoShotIsActive()
-    if Config.AutoShot.Enabled == true then return true end
     if Config.AutoShot.KeyMode == "Hold" and Config.AutoShot.Key ~= nil then
-        local ok, down = pcall(function() return UIS:IsKeyDown(Config.AutoShot.Key) end)
-        return ok and down == true
+        return AutoShotHeld or AutoShotBindDown()
     end
-    return false
+    return Config.AutoShot.Enabled == true
 end
 
--- Визуальная подсветка квадратика "Enable AutoShot": горит, когда AutoShot
--- реально активен (тумблер включён или в Hold-режиме зажата бинд-клавиша).
+-- Визуал квадратика "Enable AutoShot": горит, пока AutoShot реально активен
+-- (тумблер или зажатый бинд в Hold-режиме).
 AutoShotSyncEnabledVisual = function()
     local setVisual = toggleVisualSetters["AutoShot_Enabled"]
     if setVisual then setVisual(AutoShotIsActive()) end
@@ -3015,25 +3198,24 @@ end
 local function AutoShotCancelReason(gen)
     if gen ~= AutoShotGeneration then return "reset" end
     if not AutoShotIsActive() then
-        if Config.AutoShot.KeyMode == "Hold" and not Config.AutoShot.Enabled and Config.AutoShot.Key ~= nil then
+        if Config.AutoShot.KeyMode == "Hold" and Config.AutoShot.Key ~= nil then
             return "bind released"
         end
         return "AutoShot OFF"
     end
-    if main and main.Visible then return "menu open" end
+    -- Открытое меню и текстовые поля серию не отменяют: AutoShot должен
+    -- работать и при открытом меню. Отменяем только на время привязки клавиши.
     if listeningTarget ~= nil then return "keybind listening" end
-    if UIS:GetFocusedTextBox() ~= nil then return "textbox focused" end
     return nil
 end
 
 local function AutoShotFireSeries(gen)
     local delay = AutoShotRandomDelaySeconds()
-    AutoShotStats.state = string.format("waiting %.0f ms", delay * 1000)
+    AutoShotStats.state = string.format("reply in %.0f ms", delay * 1000)
     task.wait(delay)
     local reason = AutoShotCancelReason(gen)
     if reason then
         AutoShotStats.state = "cancelled: " .. reason
-        if gen == AutoShotGeneration then AutoShotBusy = false end
         return
     end
 
@@ -3045,14 +3227,13 @@ local function AutoShotFireSeries(gen)
 
     if (Config.AutoShot.AllAmmo or autoShots ~= nil) and startAmmo ~= nil and startAmmo < 1 then
         AutoShotStats.state = "cancelled: no ammo"
-        if gen == AutoShotGeneration then AutoShotBusy = false end
         return
     end
 
     if startAmmo ~= nil and startAmmo >= 1 then
-        -- Режим по патронам нашего оружия. Клики не считаем вслепую: кликаем,
-        -- пока магазин не опустеет до нужного остатка, и повторяем клик, если
-        -- патрон ещё не списался (кулдаун/задержка регистрации выстрела).
+        -- Серия по патронам: бьём, пока магазин не опустеет до нужного
+        -- значения. Если выбранный способ не списывает патрон за
+        -- AUTOSHOT_FALLBACK_GRACE, пробуем другой (Activate <-> клик мышью).
         local wanted = shotsWanted
         if autoShots == nil and Config.AutoShot.AllAmmo then
             wanted = math.floor(startAmmo)
@@ -3064,10 +3245,12 @@ local function AutoShotFireSeries(gen)
         if retry <= 0 then
             retry = (Config.AutoShot.AllAmmo or autoShots ~= nil) and AUTOSHOT_CLICK_RETRY or 0.12
         end
-        local deadline = os.clock() + 1.5 + wanted * 0.6
+        local deadline = os.clock() + 2.5 + wanted * 0.9
         local lastClickAt = -1
         local lastAmmo = startAmmo
         local spent = 0
+        local useVirtual = false
+        local modeSince = -1
 
         while os.clock() < deadline do
             reason = AutoShotCancelReason(gen)
@@ -3079,7 +3262,6 @@ local function AutoShotFireSeries(gen)
                 AutoShotStats.state = "cancelled: dead"
                 break
             end
-            -- Без оружия в руках (или с ножом) выстрела не будет.
             if not WeaponCheck() then
                 AutoShotStats.state = "cancelled: no weapon"
                 break
@@ -3090,28 +3272,44 @@ local function AutoShotFireSeries(gen)
                 AutoShotStats.state = "stopped: ammo not readable"
                 break
             end
+            local now = os.clock()
             if cur < lastAmmo then
                 spent += (lastAmmo - cur)
                 lastAmmo = cur
-                AutoShotStats.state = string.format("fired %d/%d (ammo %d)", spent, wanted, cur)
+                modeSince = -1
+                AutoShotStats.state = string.format("fired %d/%d (ammo %d, %s)",
+                    spent, wanted, cur, useVirtual and "mouse" or "activate")
             elseif cur > lastAmmo then
-                -- Магазин пополнился (перезарядка) — серию считаем завершённой.
+                -- Патроны пополнились (перезарядка) — серия завершена.
+                AutoShotStats.state = string.format("fired %d/%d (reloaded, ammo %d)", spent, wanted, cur)
                 break
+            elseif modeSince >= 0 and (now - modeSince) >= AUTOSHOT_FALLBACK_GRACE then
+                useVirtual = not useVirtual
+                modeSince = now
             end
             if spent >= wanted or cur <= targetAmmo then break end
 
-            local now = os.clock()
             if lastClickAt < 0 or (now - lastClickAt) >= retry then
                 lastClickAt = now
-                AutoShotStats.state = string.format("click %d/%d (ammo %d)", spent, wanted, cur)
-                AutoShotClick()
+                if modeSince < 0 then modeSince = now end
                 AutoShotStats.fired += 1
+                if useVirtual then
+                    AutoShotStats.state = string.format("click %d/%d (ammo %d, mouse)", spent, wanted, cur)
+                    AutoShotClickVirtual()
+                else
+                    AutoShotStats.state = string.format("click %d/%d (ammo %d, activate)", spent, wanted, cur)
+                    if not AutoShotActivateTool() then
+                        useVirtual = true
+                        modeSince = now
+                        AutoShotClickVirtual()
+                    end
+                end
             else
                 task.wait()
             end
         end
     else
-        -- Ammo нашего оружия не читается — запасной режим: клики по слайдеру.
+        -- Патроны прочитать нельзя (нестандартное оружие) — простая серия.
         for i = 1, shotsWanted do
             reason = AutoShotCancelReason(gen)
             if reason then
@@ -3122,7 +3320,6 @@ local function AutoShotFireSeries(gen)
                 AutoShotStats.state = "cancelled: dead"
                 break
             end
-            -- Без оружия в руках (или с ножом) выстрела не будет.
             if not WeaponCheck() then
                 AutoShotStats.state = "cancelled: no weapon"
                 break
@@ -3137,13 +3334,23 @@ local function AutoShotFireSeries(gen)
             end
         end
     end
-
-    if gen == AutoShotGeneration then
-        AutoShotBusy = false
-    end
 end
 
 local function AutoShotUpdate()
+    -- Отпускание бинда: если InputEnded не пришёл, но IsKeyDown /
+    -- IsMouseButtonPressed уже false после подтверждённого нажатия — снимаем
+    -- залипание. Если опрос не работает, держимся на InputBegan/InputEnded.
+    if not AutoShotHeld then
+        if AutoShotBindDown() then AutoShotPollSeen = true end
+    elseif AutoShotPollSeen then
+        if not AutoShotBindDown() then
+            AutoShotPollSeen = false
+            AutoShotHeld = false
+            ResetAutoShotState()
+        end
+    elseif AutoShotBindDown() then
+        AutoShotPollSeen = true
+    end
     if AutoShotSyncEnabledVisual then AutoShotSyncEnabledVisual() end
 
     -- Автоопределение оружия в руках: rev => Shots count = 6, db => Shots count = 1.
@@ -3185,6 +3392,8 @@ local function AutoShotUpdate()
     if AutoShotCurrentTool ~= tool then
         ClearAutoShotAmmo()
         AutoShotCurrentTool = tool
+        print(string.format("[xastra autoshot] watching %s: tool=%s ammo=%s",
+            hoster.Name, tool.Name, tostring(GetAutoShotAmmo(tool))))
     end
 
     local curr = GetAutoShotAmmo(tool)
@@ -3196,17 +3405,24 @@ local function AutoShotUpdate()
     local prev = AutoShotLastAmmo[tool]
     AutoShotLastAmmo[tool] = curr
 
-    -- Патронов стало меньше => хостер выстрелил.
+    -- Патроны у хостера упали => это его выстрел.
     if prev ~= nil and curr < prev then
         AutoShotStats.detected += 1
-        AutoShotStats.state = string.format("HOSTER SHOT (%s -> %s)", tostring(prev), tostring(curr))
         print(string.format("[xastra autoshot] hoster shot: %s ammo %s -> %s", tool.Name, tostring(prev), tostring(curr)))
         if not AutoShotBusy then
             AutoShotBusy = true
             AutoShotGeneration += 1
+            AutoShotStats.state = "queued"
             local gen = AutoShotGeneration
             task.spawn(function()
-                AutoShotFireSeries(gen)
+                local ok, err = pcall(AutoShotFireSeries, gen)
+                if ok then
+                    print("[xastra autoshot] " .. tostring(AutoShotStats.state))
+                else
+                    AutoShotStats.state = "error: " .. tostring(err)
+                    print("[xastra autoshot] error: " .. tostring(err))
+                end
+                if gen == AutoShotGeneration then AutoShotBusy = false end
             end)
         end
     end
@@ -3218,7 +3434,7 @@ end
 
 -- Список игроков для выбора хостера на странице AutoShot.
 function RefreshAutoShotHosts()
-    if not autoHostSec then return end
+    if not hostListSec then return end
     for _, item in ipairs(autoHostRows) do
         if item and item.Parent then item:Destroy() end
     end
@@ -3240,9 +3456,9 @@ function RefreshAutoShotHosts()
             row.TextXAlignment = Enum.TextXAlignment.Left
             row.TextTruncate = Enum.TextTruncate.AtEnd
             row.AutoButtonColor = false
-            row.Parent = autoHostSec
+            row.Parent = hostListSec
             corner(row, 4)
-            row.MouseButton1Click:Connect(function()
+            trackConnect(row.MouseButton1Click, function()
                 if tonumber(Config.AutoShot.HostUserId) == plr.UserId then
                     Config.AutoShot.HostUserId = nil
                     Config.AutoShot.HostName = nil
@@ -3257,7 +3473,7 @@ function RefreshAutoShotHosts()
         end
     end
     if count == 0 then
-        local emptyLbl = makeLabel(autoHostSec, "No other players on server", 10, C.Muted)
+        local emptyLbl = makeLabel(hostListSec, "No other players on server", 10, C.Muted)
         emptyLbl.LayoutOrder = 10
         emptyLbl.Size = UDim2.new(1, -4, 0, 22)
         table.insert(autoHostRows, emptyLbl)
@@ -3266,20 +3482,20 @@ end
 
 RefreshAutoShotHosts()
 
-Players.PlayerAdded:Connect(function(plr)
+trackConnect(Players.PlayerAdded, function(plr)
     if plr ~= LocalPlayer then
         task.wait(0.5)
         pcall(RefreshAutoShotHosts)
     end
 end)
-Players.PlayerRemoving:Connect(function(plr)
+trackConnect(Players.PlayerRemoving, function(plr)
     if tonumber(Config.AutoShot.HostUserId) == plr.UserId then
         pcall(ResetAutoShotState)
     end
     task.defer(function() pcall(RefreshAutoShotHosts) end)
 end)
 
-RunService.Heartbeat:Connect(CheckAutoShot)
+trackConnect(RunService.Heartbeat, CheckAutoShot)
 
 -- ====================== HOTKEYS ======================
 local function InputMatchesBind(input, bind)
@@ -3291,25 +3507,95 @@ local function InputMatchesBind(input, bind)
     return false
 end
 
-UIS.InputBegan:Connect(function(input, processed)
+-- Боковая кнопка мыши (MouseButton4, MouseButton5, ...). В актуальном Roblox
+-- Enum.UserInputType не содержит MouseButton4/5, поэтому обращаться к ним
+-- напрямую нельзя (ошибка загрузки скрипта). Распознаём по имени EnumItem:
+-- если экзекутор всё же добавил член в enum или прислал его в событии —
+-- имя всё равно будет "MouseButton4"/"MouseButton5".
+local function IsSideMouseButtonType(ut)
+    if ut == nil then return false end
+    local name = nil
+    pcall(function() name = ut.Name end)
+    if type(name) ~= "string" then return false end
+    local num = string.match(name, "^MouseButton(%d+)$")
+    return num ~= nil and (tonumber(num) or 0) >= 4
+end
+
+-- Что можно назначить биндом: клавиши клавиатуры и боковые кнопки мыши.
+local function IsBindableInput(input)
+    local ut = input.UserInputType
+    if ut == Enum.UserInputType.Keyboard then
+        return input.KeyCode ~= nil and input.KeyCode ~= Enum.KeyCode.Unknown
+    end
+    return IsSideMouseButtonType(ut)
+end
+
+-- Значение для Config: KeyCode для клавиатуры, UserInputType для кнопки мыши.
+local function BindValueFromInput(input)
+    if input.UserInputType == Enum.UserInputType.Keyboard then
+        return input.KeyCode
+    end
+    return input.UserInputType
+end
+
+-- Назначает бинд (из InputBegan) и обновляет UI.
+local function CommitBind(target, bind)
+    if target == nil or bind == nil then return end
+    if target == "AutoShotKey" then
+        Config.AutoShot.Key = bind
+        AutoShotHeld = false
+        AutoShotPollSeen = false
+    else
+        Config[target] = bind
+    end
+    local setBind = keybindSetters[target]
+    if setBind then setBind(bind) end
+    listeningTarget = nil
+    if ResetAutoShotState then pcall(ResetAutoShotState) end
+    if AutoShotSyncEnabledVisual then AutoShotSyncEnabledVisual() end
+end
+
+-- Стандартные события, которые не являются биндом (ЛКМ/ПКМ/СКМ, колесо,
+-- движение), не спамим в консоль. Всё необычное печатаем — вдруг экзекутор
+-- присылает боковую кнопку под неожиданным типом.
+local function IsQuietIgnoredInput(input)
+    local ut = input.UserInputType
+    return ut == nil
+        or ut == Enum.UserInputType.Keyboard
+        or ut == Enum.UserInputType.MouseMovement
+        or ut == Enum.UserInputType.MouseWheel
+        or ut == Enum.UserInputType.MouseButton1
+        or ut == Enum.UserInputType.MouseButton2
+        or ut == Enum.UserInputType.MouseButton3
+end
+
+local function AutoShotReleaseHold()
+    if not AutoShotHeld then return end
+    AutoShotHeld = false
+    AutoShotPollSeen = false
+    if ResetAutoShotState then pcall(ResetAutoShotState) end
+    if AutoShotSyncEnabledVisual then AutoShotSyncEnabledVisual() end
+end
+
+trackConnect(UIS.InputBegan, function(input, processed)
     if listeningTarget then
-        if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode ~= Enum.KeyCode.Unknown then
-            if listeningTarget == "AutoShotKey" then
-                Config.AutoShot.Key = input.KeyCode
-            else
-                Config[listeningTarget] = input.KeyCode
-            end
-            local setBind = keybindSetters[listeningTarget]
-            if setBind then setBind(input.KeyCode) end
-            listeningTarget = nil
-            if ResetAutoShotState then pcall(ResetAutoShotState) end
+        if IsBindableInput(input) then
+            CommitBind(listeningTarget, BindValueFromInput(input))
+        elseif not IsQuietIgnoredInput(input) then
+            print("[xastra][bind] ignored input:", tostring(input.UserInputType), tostring(input.KeyCode))
         end
         return
     end
-    -- Hold-режим: квадратик Enable AutoShot загорается сразу при нажатии бинд-клавиши.
-    if Config.AutoShot.KeyMode == "Hold" and AutoShotSyncEnabledVisual
+    if UIS:GetFocusedTextBox() == nil and InputMatchesBind(input, Config.UnloadKey) then
+        if UnloadScript then UnloadScript() end
+        return
+    end
+    -- Hold-режим: зажатие бинда ведём по InputBegan/InputEnded (работает и для
+    -- клавиш, и для боковых кнопок мыши, и не зависит от UIS:IsKeyDown).
+    if Config.AutoShot.KeyMode == "Hold" and Config.AutoShot.Key ~= nil
         and InputMatchesBind(input, Config.AutoShot.Key) then
-        AutoShotSyncEnabledVisual()
+        AutoShotHeld = true
+        if AutoShotSyncEnabledVisual then AutoShotSyncEnabledVisual() end
     end
     -- Toggle-бинд AutoShot: срабатывает независимо от gameProcessedEvent
     -- (если не открыт ввод текста), чтобы клавиша не «проглатывалась» игрой.
@@ -3333,11 +3619,57 @@ UIS.InputBegan:Connect(function(input, processed)
     end
 end)
 
-UIS.InputEnded:Connect(function(input)
-    if Config.AutoShot.KeyMode == "Hold" and AutoShotSyncEnabledVisual
+trackConnect(UIS.InputEnded, function(input)
+    if Config.AutoShot.KeyMode == "Hold" and Config.AutoShot.Key ~= nil
         and InputMatchesBind(input, Config.AutoShot.Key) then
-        AutoShotSyncEnabledVisual()
+        AutoShotReleaseHold()
     end
 end)
+
+-- При потере фокуса окна InputEnded для зажатой клавиши может не прийти.
+if UIS.WindowFocusReleased then
+    trackConnect(UIS.WindowFocusReleased, function()
+        AutoShotReleaseHold()
+    end)
+end
+
+UnloadScript = function()
+    if unloaded then return end
+    unloaded = true
+    listeningTarget = nil
+    Config.Trigger.Active = false
+    Config.SilentAim.Enabled = false
+    Config.AutoShot.Enabled = false
+    Config.BoxESP.Enabled = false
+    Config.NameESP.Enabled = false
+    AutoShotHeld = false
+    if ResetAutoShotState then pcall(ResetAutoShotState) end
+    for _, connection in ipairs(connections) do
+        pcall(function() connection:Disconnect() end)
+    end
+    table.clear(connections)
+    if type(RuntimeEnv.xastraSilentAimCleanup) == "function" then
+        pcall(RuntimeEnv.xastraSilentAimCleanup)
+        RuntimeEnv.xastraSilentAimCleanup = nil
+    end
+    for plr in pairs(ESP_Cache) do pcall(RemoveDrawingESP, plr) end
+    pcall(DestroyAdminWindow)
+    for id, track in pairs(AimTracks) do
+        pcall(function() track:Destroy() end)
+        AimTracks[id] = nil
+    end
+    for _, attachment in ipairs(trackAttachments) do
+        pcall(function() attachment:Destroy() end)
+    end
+    if SpectateTarget and LocalPlayer.Character then
+        local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if hum and workspace.CurrentCamera then
+            workspace.CurrentCamera.CameraSubject = hum
+        end
+        SpectateTarget = nil
+    end
+    pcall(function() gui:Destroy() end)
+    print("xastra unloaded")
+end
 
 print("xastra loaded")
