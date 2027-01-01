@@ -35,14 +35,16 @@ local function GetHiddenUi()
 end
 
 local function SetGuiParent(gui)
+    -- CoreGui first: it is always rendered (a standalone ScreenGui parented
+    -- there was visible in the target executor), while gethui() in some
+    -- executors returns a valid but non-rendered container.
+    local okCore = pcall(function() gui.Parent = CoreGui end)
+    if okCore and gui.Parent ~= nil then return true end
     local parent = GetHiddenUi()
-    if not parent then parent = CoreGui end
     if parent then
         local ok = pcall(function() gui.Parent = parent end)
         if ok and gui.Parent ~= nil then return true end
     end
-    local okCore = pcall(function() gui.Parent = CoreGui end)
-    if okCore and gui.Parent ~= nil then return true end
     if PlayerGui then
         pcall(function() gui.Parent = PlayerGui end)
     end
@@ -93,7 +95,8 @@ local Config = {
         Active = false,
         MaxDistDB = 500,
         MaxDistRev = 500,
-        Delay = 0.08,
+        -- 0 = выстрел в том же кадре, как только курсор на хитбоксе.
+        Delay = 0,
         LastShot = 0,
         WallCheck = true,
         WeaponCheck = true,
@@ -107,6 +110,10 @@ local Config = {
         KnockCheck = true,
         WallCheck = true,
         WeaponCheck = true,
+        -- Aim viewer smoothing (replicated GunHandler.ViewData direction and
+        -- BodyEffects.MousePos point) is automatic and human-like; there are
+        -- no user settings for it. The real shot (GetAim / getAim) still
+        -- returns the exact direction to the target.
     },
     AutoShot = {
         Enabled = false,
@@ -119,6 +126,9 @@ local Config = {
         AllAmmo = true,
         Key = nil,
         KeyMode = "Hold",
+        -- Automatic: reacts only to the hoster's Double-Barrel shots whose
+        -- aim ray passes through another player. Ground/back/empty test shots
+        -- are ignored; no user settings for the filter.
     },
     Targeting = {
         TargetAll = false,
@@ -394,6 +404,12 @@ local MD = (function()
     return API
 end)()
 
+-- Admin window state lives in this block; only the two entry points are
+-- visible outside. Keeps the main chunk under the 200-local limit of an
+-- unoptimized Luau compiler (Madium compiles scripts with optimization off).
+local CreateAdminWindow: any = nil
+local DestroyAdminWindow: any = nil
+do
 local _adminGroup = nil
 local _adminScroll = nil
 local _adminCountLabel = nil
@@ -474,7 +490,7 @@ local function UpdateAdminList()
         end
     end)
 end
-local function DestroyAdminWindow()
+function DestroyAdminWindow()
     local group = _adminGroup
     _adminGroup = nil
     _adminScroll = nil
@@ -484,7 +500,7 @@ local function DestroyAdminWindow()
         pcall(function() group.Parent:Destroy() end)
     end
 end
-local function CreateAdminWindow()
+function CreateAdminWindow()
     if _adminGroup then return end
     local ok = pcall(function()
         local aGui = Instance.new("ScreenGui")
@@ -601,6 +617,7 @@ local function CreateAdminWindow()
     end)
     if not ok then DestroyAdminWindow() end
 end
+end -- admin window block
 
 
 local main = Instance.new("Frame")
@@ -1059,7 +1076,7 @@ end)
 makeToggle(triggerSec, "Trigger_WithSilent", "With Silent", Config.Trigger.WithSilent, function(v)
     Config.Trigger.WithSilent = v
 end)
-local silentSec = makeSection(wCol2, "Silent aim", 350)
+local silentSec = makeSection(wCol2, "Silent aim", 230)
 makeToggle(silentSec, "Silent_Enabled", "Enable Silent Aim", Config.SilentAim.Enabled, function(v)
     Config.SilentAim.Enabled = v
 end)
@@ -1468,7 +1485,7 @@ local function BuildConfigData()
         end
     end
     return {
-        Version = 5,
+        Version = 6,
         MenuKey = tostring(Config.MenuKey),
         UnloadKey = tostring(Config.UnloadKey),
         TriggerKey = Config.TriggerKey and tostring(Config.TriggerKey) or nil,
@@ -1476,7 +1493,7 @@ local function BuildConfigData()
             Active = Config.Trigger.Active == true,
             MaxDistDB = ClampNumber(Config.Trigger.MaxDistDB, 10, 500, 500),
             MaxDistRev = ClampNumber(Config.Trigger.MaxDistRev, 10, 500, 500),
-            Delay = ClampNumber(Config.Trigger.Delay, 0, 0.5, 0.08),
+            Delay = ClampNumber(Config.Trigger.Delay, 0, 0.5, 0),
             WallCheck = Config.Trigger.WallCheck == true,
             WeaponCheck = Config.Trigger.WeaponCheck == true,
             KnockCheck = Config.Trigger.KnockCheck == true,
@@ -1837,7 +1854,7 @@ hostListBox.LayoutOrder = 2
 hostListBox.Size = UDim2.new(1, 0, 1, -200)
 local autoHostRows = {}
 
-local autoTimingSec = makeSection(autoCol2, "Timing", 380)
+local autoTimingSec = makeSection(autoCol2, "Timing", 270)
 makeToggle(autoTimingSec, "AutoShot_AllAmmo", "Fire all ammo (magazine)", Config.AutoShot.AllAmmo, function(v)
     Config.AutoShot.AllAmmo = v
 end)
@@ -2070,6 +2087,12 @@ local function WeaponCheck()
 end
 
 -- ====================== SILENT AIM (CORE, from file 2) ======================
+-- Only these two functions are used outside this block. The rest of the
+-- Silent Aim state stays block-local so the main chunk stays under the
+-- 200-local limit of an unoptimized Luau compiler.
+local SilentAimActive: any = nil
+local GetSilentAimTarget: any = nil
+do -- silent aim block
 local SILENT_FOV_RADIUS = 150
 local SILENT_MAX_DISTANCE = 1000
 
@@ -2080,7 +2103,7 @@ local SilentDisposed = false
 local SilentFovCircle = nil
 local SilentFovCircleFailed = false
 
-local function SilentAimActive()
+function SilentAimActive()
     if SilentDisposed then return false end
     local cfg = Config.SilentAim
     if not cfg or cfg.Enabled ~= true then return false end
@@ -2308,7 +2331,7 @@ local function ResetSilentAimCache()
     SilentAimCache.CamPos = nil
 end
 
-local function GetSilentAimTarget()
+function GetSilentAimTarget()
     if not SilentAimActive() then
         SilentLock.Char = nil
         SilentLock.Player = nil
@@ -2482,6 +2505,365 @@ local function GetSilentAimAimPoint()
     return point
 end
 
+-- ====================== AIM VIEWER SMOOTHING ======================
+-- Automatic, human-like smoothing of the replicated aim channels that an
+-- admin's aim viewer draws:
+--   * GunHandler.ViewData direction (data[3]) - the visible aim line;
+--   * Character.BodyEffects.MousePos (Vector3Value) - the replicated aim point.
+-- No user settings: reaction delay, flick speed, slight overshoot and hand
+-- tremor are derived automatically from the current angular error. The real
+-- shot direction (GetAim / getAim) is NOT touched here and still snaps to the
+-- hitbox, so hits do not depend on how far the visual aim has moved.
+-- Typed as `any`: the Luau language server in Madium otherwise reports every
+-- method added below as "Key '...' not found in table 'table'".
+RuntimeEnv.xastraVisualAim = ({
+    dir = nil, vel = nil, origin = nil, lastUpdate = 0,
+    targetToken = nil, lastTargetAt = 0, waitUntil = 0,
+    mpPoint = nil, mpVel = nil, mpLastUpdate = 0,
+    mpTargetToken = nil, mpLastTargetAt = 0, mpWaitUntil = 0,
+} :: any)
+
+function RuntimeEnv.xastraVisualAim.Reset()
+    local s = RuntimeEnv.xastraVisualAim
+    s.dir = nil
+    s.vel = nil
+    s.origin = nil
+    s.lastUpdate = 0
+    s.targetToken = nil
+    s.lastTargetAt = 0
+    s.waitUntil = 0
+end
+
+function RuntimeEnv.xastraVisualAim.ResetMousePos()
+    local s = RuntimeEnv.xastraVisualAim
+    s.mpPoint = nil
+    s.mpVel = nil
+    s.mpLastUpdate = 0
+    s.mpTargetToken = nil
+    s.mpLastTargetAt = 0
+    s.mpWaitUntil = 0
+end
+
+function RuntimeEnv.xastraVisualAim.DesiredDir(origin, point)
+    if typeof(origin) ~= "Vector3" or typeof(point) ~= "Vector3" then return nil end
+    local dx, dy, dz = point.X - origin.X, point.Y - origin.Y, point.Z - origin.Z
+    local mag = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if mag <= 0.05 or mag > 1e6 then return nil end
+    return Vector3.new(dx / mag, dy / mag, dz / mag)
+end
+
+function RuntimeEnv.xastraVisualAim.CurrentTarget()
+    local point = GetSilentAimAimPoint()
+    if typeof(point) ~= "Vector3" then return nil, nil end
+    local token = SilentLock.Part or SilentLock.Char or point
+    return token, point
+end
+
+-- Angular spring on the unit sphere: thetaVec points from cur to desired with
+-- magnitude = angle. Slightly underdamped for target flicks (visible human
+-- overshoot), almost critical for small tracking corrections and for following
+-- the real cursor when no silent target exists.
+function RuntimeEnv.xastraVisualAim.StepDir(cur, vel, desired, dt, targetActive)
+    local steps = math.max(1, math.ceil(dt / 0.012))
+    local h = dt / steps
+    for _ = 1, steps do
+        local dot = cur:Dot(desired)
+        if dot > 1 then dot = 1 elseif dot < -1 then dot = -1 end
+        local angle = math.acos(dot)
+        local cross = cur:Cross(desired)
+        local sinA = cross.Magnitude
+        local thetaVec
+        if sinA > 1e-5 then
+            thetaVec = cross * (angle / sinA)
+        elseif dot < 0 then
+            local axis = cur:Cross(Vector3.new(0, 1, 0))
+            if axis.Magnitude < 0.1 then axis = cur:Cross(Vector3.new(1, 0, 0)) end
+            if axis.Magnitude < 1e-5 then
+                thetaVec = Vector3.new(math.pi, 0, 0)
+            else
+                thetaVec = axis.Unit * math.pi
+            end
+        else
+            thetaVec = Vector3.new(0, 0, 0)
+        end
+        vel = vel - cur * vel:Dot(cur)
+        local omega, zeta
+        if targetActive then
+            omega = ClampNumber(17 + 15 * math.sqrt(math.max(angle, 0.0001)), 16, 40)
+            zeta = angle > 0.10 and 0.66 or 0.88
+        else
+            omega = 14
+            zeta = 0.92
+        end
+        local alpha = thetaVec * (omega * omega) - vel * (2 * zeta * omega)
+        vel = vel + alpha * h
+        local speed = vel.Magnitude
+        if speed > 12 then vel = vel / speed * 12 end
+        speed = vel.Magnitude
+        if speed > 1e-7 then
+            cur = CFrame.fromAxisAngle(vel / speed, speed * h):VectorToWorldSpace(cur)
+            local m = cur.Magnitude
+            if m > 1e-6 then cur = cur / m else cur = desired end
+        end
+        vel = vel - cur * vel:Dot(cur)
+    end
+    return cur, vel
+end
+
+-- Small hand tremor: two sine pairs per axis, about 0.1-0.2 degrees total.
+function RuntimeEnv.xastraVisualAim.Tremor(dir, scale)
+    if typeof(dir) ~= "Vector3" then return dir end
+    local t = os.clock()
+    local k = scale or 1
+    local a = (math.sin(t * 2.1 + 0.7) * 0.0022 + math.sin(t * 6.3 + 2.1) * 0.0011) * k
+    local b = (math.sin(t * 1.7 + 1.9) * 0.0018 + math.sin(t * 7.9 + 0.4) * 0.0009) * k
+    local ref = Vector3.new(0, 1, 0)
+    if math.abs(dir.Y) > 0.95 then ref = Vector3.new(1, 0, 0) end
+    local side = dir:Cross(ref)
+    if side.Magnitude < 1e-4 then return dir end
+    side = side.Unit
+    local up = side:Cross(dir).Unit
+    local out = CFrame.fromAxisAngle(side, a):VectorToWorldSpace(dir)
+    out = CFrame.fromAxisAngle(up, b):VectorToWorldSpace(out)
+    local m = out.Magnitude
+    if m > 1e-6 then return out / m end
+    return dir
+end
+
+function RuntimeEnv.xastraVisualAim.AdvanceDir(now, desired, targetActive)
+    local s = RuntimeEnv.xastraVisualAim
+    if typeof(desired) ~= "Vector3" then return end
+    if typeof(s.dir) ~= "Vector3" then
+        s.dir = desired
+        s.vel = Vector3.new(0, 0, 0)
+        s.lastUpdate = now
+        return
+    end
+    local last = s.lastUpdate or 0
+    if last <= 0 then s.lastUpdate = now; return end
+    local dt = now - last
+    if dt <= 0 then return end
+    if dt > 0.1 then dt = 0.1 end
+    s.lastUpdate = now
+    local vel = s.vel or Vector3.new(0, 0, 0)
+    if targetActive and now < (s.waitUntil or 0) then
+        -- Reaction time: the crosshair stays where it was before the flick.
+        s.vel = vel * 0.5
+        return
+    end
+    local newDir, newVel = RuntimeEnv.xastraVisualAim.StepDir(s.dir, vel, desired, dt, targetActive)
+    s.dir = newDir
+    s.vel = newVel
+end
+
+-- ViewData path: called with the replicated origin and the game's direction
+-- (already snapped to the target by the GetAim bridge when Silent Aim is on).
+function RuntimeEnv.xastraVisualAim.GetDir(origin, origDir)
+    if not SilentAimActive() then
+        RuntimeEnv.xastraVisualAim.Reset()
+        return origDir
+    end
+    if typeof(origin) ~= "Vector3" or typeof(origDir) ~= "Vector3" then return origDir end
+    local s = RuntimeEnv.xastraVisualAim
+    local now = os.clock()
+    s.origin = origin
+    if typeof(s.dir) ~= "Vector3" then
+        s.dir = origDir
+        s.vel = Vector3.new(0, 0, 0)
+        s.lastUpdate = now
+    end
+    local token, point = RuntimeEnv.xastraVisualAim.CurrentTarget()
+    local desired = nil
+    local targetActive = false
+    if typeof(point) == "Vector3" then
+        desired = RuntimeEnv.xastraVisualAim.DesiredDir(origin, point)
+        if desired then
+            targetActive = true
+            if token ~= s.targetToken or (now - (s.lastTargetAt or 0)) > 0.4 then
+                s.targetToken = token
+                s.waitUntil = now + 0.10 + math.random() * 0.10
+            end
+            s.lastTargetAt = now
+        end
+    end
+    if not desired then
+        desired = origDir
+        s.targetToken = nil
+        s.waitUntil = 0
+    end
+    RuntimeEnv.xastraVisualAim.AdvanceDir(now, desired, targetActive)
+    local out = s.dir or origDir
+    if targetActive and now >= (s.waitUntil or 0) then
+        local dot = out:Dot(desired)
+        if dot > 1 then dot = 1 elseif dot < -1 then dot = -1 end
+        local angle = math.acos(dot)
+        local scale = ClampNumber(1 - angle / 0.35, 0.25, 1)
+        out = RuntimeEnv.xastraVisualAim.Tremor(out, scale)
+    end
+    return out
+end
+
+-- Background tick every RenderStepped: advance the visual direction even when
+-- the game calls ViewData only rarely.
+function RuntimeEnv.xastraVisualAim.UpdateTick()
+    if not SilentAimActive() then
+        RuntimeEnv.xastraVisualAim.Reset()
+        return
+    end
+    local s = RuntimeEnv.xastraVisualAim
+    local origin = s.origin
+    if typeof(origin) ~= "Vector3" then return end
+    local now = os.clock()
+    local token, point = RuntimeEnv.xastraVisualAim.CurrentTarget()
+    if typeof(point) ~= "Vector3" then
+        s.targetToken = nil
+        s.waitUntil = 0
+        s.vel = (s.vel or Vector3.new(0, 0, 0)) * 0.8
+        s.lastUpdate = now
+        return
+    end
+    local desired = RuntimeEnv.xastraVisualAim.DesiredDir(origin, point)
+    if not desired then return end
+    if token ~= s.targetToken or (now - (s.lastTargetAt or 0)) > 0.4 then
+        s.targetToken = token
+        s.waitUntil = now + 0.10 + math.random() * 0.10
+    end
+    s.lastTargetAt = now
+    RuntimeEnv.xastraVisualAim.AdvanceDir(now, desired, true)
+end
+
+-- MousePos path: the replicated world point glides from the real cursor hit
+-- to the target point with the same reaction delay and a slightly underdamped
+-- spring, plus a tiny hand wobble around the target.
+function RuntimeEnv.xastraVisualAim.GetLocalMousePosValue()
+    local char = LocalPlayer.Character
+    local bodyEffects = char and char:FindFirstChild("BodyEffects")
+    local mousePos = bodyEffects and bodyEffects:FindFirstChild("MousePos")
+    if mousePos and mousePos:IsA("Vector3Value") then return mousePos end
+    return nil
+end
+
+function RuntimeEnv.xastraVisualAim.GetRealMousePoint()
+    local ok, hit = pcall(function()
+        local mouse = LocalPlayer:GetMouse()
+        return mouse and mouse.Hit.Position
+    end)
+    if ok and typeof(hit) == "Vector3" then
+        local mag = hit.Magnitude
+        if mag == mag and mag < 1e6 then return hit end
+    end
+    return nil
+end
+
+function RuntimeEnv.xastraVisualAim.StepPoint(point, vel, desired, dt, targetActive)
+    local steps = math.max(1, math.ceil(dt / 0.012))
+    local h = dt / steps
+    for _ = 1, steps do
+        local err = desired - point
+        local dist = err.Magnitude
+        local omega, zeta
+        if targetActive then
+            omega = ClampNumber(11 + 4.5 * math.sqrt(math.max(dist, 0.01)), 11, 34)
+            zeta = dist > 1.5 and 0.70 or 0.90
+        else
+            omega = 16
+            zeta = 0.92
+        end
+        local acc = err * (omega * omega) - vel * (2 * zeta * omega)
+        vel = vel + acc * h
+        local speed = vel.Magnitude
+        if speed > 260 then vel = vel / speed * 260 end
+        point = point + vel * h
+    end
+    return point, vel
+end
+
+function RuntimeEnv.xastraVisualAim.UpdateMousePos()
+    local s = RuntimeEnv.xastraVisualAim
+    if not SilentAimActive() then
+        s.mpPoint = nil
+        s.mpVel = nil
+        s.mpTargetToken = nil
+        s.mpLastTargetAt = 0
+        s.mpWaitUntil = 0
+        return
+    end
+    local mousePos = s.GetLocalMousePosValue()
+    if not mousePos then return end
+    local now = os.clock()
+    local realPoint = s.GetRealMousePoint()
+    local token, targetPoint = s.CurrentTarget()
+    if typeof(targetPoint) ~= "Vector3" then targetPoint = nil end
+    if typeof(realPoint) ~= "Vector3" then
+        if not targetPoint then return end
+        realPoint = targetPoint
+    end
+
+    if targetPoint then
+        if token ~= s.mpTargetToken or (now - (s.mpLastTargetAt or 0)) > 0.4 then
+            s.mpTargetToken = token
+            s.mpWaitUntil = now + 0.11 + math.random() * 0.10
+            s.mpPoint = nil
+            s.mpVel = Vector3.new(0, 0, 0)
+        end
+        s.mpLastTargetAt = now
+        if now < (s.mpWaitUntil or 0) then
+            -- Reaction time: cursor stays on the real aim point, do not override.
+            s.mpLastUpdate = now
+            return
+        end
+        if typeof(s.mpPoint) ~= "Vector3" then
+            s.mpPoint = realPoint
+            s.mpVel = Vector3.new(0, 0, 0)
+            s.mpLastUpdate = now
+        end
+        local t = os.clock()
+        local jitter = Vector3.new(
+            math.sin(t * 5.1 + 0.3) * 0.06 + math.sin(t * 11.3 + 1.7) * 0.025,
+            math.sin(t * 4.3 + 2.2) * 0.04 + math.sin(t * 9.7 + 0.8) * 0.02,
+            math.sin(t * 6.1 + 1.1) * 0.06 + math.sin(t * 12.1 + 2.9) * 0.025
+        )
+        local desired = targetPoint + jitter
+        local last = s.mpLastUpdate or 0
+        local dt = now - last
+        if dt < 0 then dt = 0 end
+        if dt > 0.1 then dt = 0.1 end
+        s.mpLastUpdate = now
+        if dt > 0 then
+            local p, v = s.StepPoint(s.mpPoint, s.mpVel or Vector3.new(0, 0, 0), desired, dt, true)
+            s.mpPoint = p
+            s.mpVel = v
+        end
+        pcall(function() mousePos.Value = s.mpPoint + jitter * 0.35 end)
+        return
+    end
+
+    -- No silent target: glide back to the real cursor point, then release.
+    if typeof(s.mpPoint) ~= "Vector3" then
+        s.mpLastUpdate = now
+        return
+    end
+    local distReal = (s.mpPoint - realPoint).Magnitude
+    if distReal < 0.25 then
+        s.mpPoint = nil
+        s.mpVel = nil
+        s.mpTargetToken = nil
+        s.mpLastUpdate = now
+        return
+    end
+    local last = s.mpLastUpdate or 0
+    local dt = now - last
+    if dt < 0 then dt = 0 end
+    if dt > 0.1 then dt = 0.1 end
+    s.mpLastUpdate = now
+    if dt > 0 then
+        local p, v = s.StepPoint(s.mpPoint, s.mpVel or Vector3.new(0, 0, 0), realPoint, dt, false)
+        s.mpPoint = p
+        s.mpVel = v
+    end
+    pcall(function() mousePos.Value = s.mpPoint end)
+end
+
 -- Silent Aim bridge: the games' own gun modules ask the aim helper where the
 -- shot should go (GunHandler.GetAim in ZHD, GunModule.getAim in Boom FFA).
 -- While Silent Aim is active and a target is cached inside the cursor circle,
@@ -2515,16 +2897,19 @@ local function AddSilentBridge(label, moduleRef, kind)
         if type(origViewData) == "function" then
             mod.ViewData = function(...)
                 local data = origViewData(...)
-                -- Выстрел и видимая линия идут в одну точку: в цель из Silent Aim
-                -- (оригинальный курсор используется, если цели сейчас нет).
-                local point = GetSilentAimAimPoint()
-                if point and type(data) == "table" and typeof(data[1]) == "Vector3" then
-                    local dx, dy, dz = point.X - data[1].X, point.Y - data[1].Y, point.Z - data[1].Z
-                    local mag = math.sqrt(dx * dx + dy * dy + dz * dz)
-                    if mag > 0.05 then
-                        data[3] = Vector3.new(dx / mag, dy / mag, dz / mag)
+                -- Выстрел идёт по GetAim (точно в хитбокс), а видимая линия /
+                -- aim viewer получает плавно доворачивающееся направление:
+                -- без мгновенного снапа и без «прилипания» к цели. Если
+                -- сглаживатель вдруг упадёт — возвращается исходное
+                -- направление, скрипт и выстрел продолжают работать.
+                pcall(function()
+                    if type(data) == "table" and typeof(data[1]) == "Vector3" and typeof(data[3]) == "Vector3" then
+                        local smoothDir = RuntimeEnv.xastraVisualAim.GetDir(data[1], data[3])
+                        if typeof(smoothDir) == "Vector3" then
+                            data[3] = smoothDir
+                        end
                     end
-                end
+                end)
                 return data
             end
         end
@@ -2646,8 +3031,18 @@ local SilentRenderConn = trackConnect(RunService.RenderStepped, function()
     if SilentDisposed then return end
     if Config.SilentAim.Enabled == true and SilentAimActive() then
         pcall(GetSilentAimTarget)
+        pcall(RuntimeEnv.xastraVisualAim.UpdateTick)
     end
+    pcall(RuntimeEnv.xastraVisualAim.UpdateMousePos)
     UpdateSilentAimFov()
+end)
+
+-- Second write point for MousePos: if the game updates BodyEffects.MousePos in
+-- Heartbeat, writing ours in Heartbeat as well keeps the smoothed value last.
+-- Registered through trackConnect, so unload disconnects it with the rest.
+trackConnect(RunService.Heartbeat, function()
+    if SilentDisposed then return end
+    pcall(RuntimeEnv.xastraVisualAim.UpdateMousePos)
 end)
 
 RuntimeEnv.xastraSilentAimCleanup = function()
@@ -2658,6 +3053,8 @@ RuntimeEnv.xastraSilentAimCleanup = function()
     SilentLock.Part = nil
     SilentLock.Until = 0
     ResetSilentAimCache()
+    RuntimeEnv.xastraVisualAim.Reset()
+    RuntimeEnv.xastraVisualAim.ResetMousePos()
     pcall(function() if SilentRenderConn then SilentRenderConn:Disconnect() end end)
     if SilentFovCircle then
         pcall(function() SilentFovCircle.Visible = false; SilentFovCircle:Remove() end)
@@ -2668,6 +3065,7 @@ RuntimeEnv.xastraSilentAimCleanup = function()
     end
     SilentBridgeList = {}
 end
+end -- silent aim block
 
 -- ====================== ESP (DRAWING API) ======================
 local ESP_Cache = {}
@@ -2772,6 +3170,7 @@ trackConnect(RunService.RenderStepped, function()
 end)
 
 -- ====================== TRIGGERBOT (GAME HITBOXES / FRAME-PERFECT, from file 2) ======================
+do -- triggerbot block (keeps its locals out of the main chunk)
 local TriggerNextShot = 0
 
 -- Хитбоксы тела ровно те, что у игры (R15 и R6): голова, торс, руки, ноги.
@@ -2804,15 +3203,25 @@ end
 -- Курсор внутри экранного прямоугольника конкретной части тела: её реальный
 -- хитбокс (CFrame и Size движка), без искусственных множителей.
 local function TriggerPartUnderCursor(part, cam, px, py, partCenter)
+    local cf = part.CFrame
+    local size = part.Size
     if partCenter then
         if partCenter.Z <= 0 then return false end
         local dx = partCenter.X - px
         local dy = partCenter.Y - py
         -- грубый отсев: часть далеко от курсора на экране
-        if dx * dx + dy * dy > 450 * 450 then return false end
+        local d2 = dx * dx + dy * dy
+        if d2 > 450 * 450 then return false end
+        -- Быстрый отсев по проецируемой сфере части (1 проекция вместо 8
+        -- углов): точная проверка углов остаётся только для частей рядом с
+        -- курсором, поэтому скан хитбоксов не тормозит кадр.
+        local viewportY = cam.ViewportSize.Y
+        local fovHalf = math.rad(tonumber(cam.FieldOfView) or 70) * 0.5
+        local ppStud = viewportY / (2 * math.tan(fovHalf) * math.max(partCenter.Z, 0.1))
+        local maxHalf = math.max(size.X, math.max(size.Y, size.Z)) * 0.5
+        local radiusPx = maxHalf * ppStud * 1.35 + 3
+        if d2 > radiusPx * radiusPx then return false end
     end
-    local cf = part.CFrame
-    local size = part.Size
     local hx, hy, hz = size.X * 0.5, size.Y * 0.5, size.Z * 0.5
     local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
     local visible = false
@@ -2934,24 +3343,122 @@ local function TriggerMaxDistance()
     return TRIGGER_FALLBACK_DIST
 end
 
--- Мгновенный "тап": down + up в одном кадре, без удержания и без задержек.
--- Курсор на хитбоксе = выстрел в этом же кадре (aim -> shot, aim -> shot).
-local function TriggerFire(clickX, clickY)
-    local mp = UIS:GetMouseLocation()
-    local x = clickX or mp.X
-    local y = clickY or mp.Y
+-- Быстрый выстрел. Tool:Activate() вызывает Tool.Activated синхронно в
+-- текущем кадре (без очереди виртуального ввода) — это самый быстрый путь.
+-- Если после Activate патрон не уменьшился (игра слушает мышь, а не
+-- Activated), триггер сам переключается на клик VirtualInputManager.
+local TriggerCtrl = {
+    mode = "activate",
+    verifyTool = nil,
+    verifyBefore = nil,
+    verifyMin = nil,
+    verifyUntil = 0,
+    verified = false,
+}
+
+local function TriggerReadAmmo(tool)
+    if not tool then return nil end
+    local function toNum(v)
+        if type(v) == "number" then return v end
+        if type(v) == "string" then
+            local n = tonumber(v)
+            if n ~= nil then return n end
+            local head = string.match(v :: string, "^%s*(-?%d+%.?%d*)")
+            if head then return tonumber(head) end
+        end
+        return nil
+    end
+    local ammo = tool:FindFirstChild("Ammo")
+    local valid = ammo and (ammo:IsA("IntValue") or ammo:IsA("NumberValue") or ammo:IsA("StringValue"))
+    if not valid then
+        local found = tool:FindFirstChild("Ammo", true)
+        if found and (found:IsA("IntValue") or found:IsA("NumberValue") or found:IsA("StringValue")) then
+            ammo = found
+        else
+            ammo = nil
+        end
+    end
+    if ammo then
+        local n = toNum(ammo.Value)
+        if n ~= nil then return n end
+    end
+    return toNum(tool:GetAttribute("Ammo"))
+end
+
+local function TriggerFireMouse(x, y)
     local ok = pcall(function()
         VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
         VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
     end)
-    if not ok then
-        local char = LocalPlayer.Character
-        local tool = char and char:FindFirstChildOfClass("Tool")
-        if tool then pcall(function() tool:Activate() end) end
+    return ok
+end
+
+-- Мгновенный "тап": без удержания и без задержек. Курсор на хитбоксе =
+-- выстрел в этом же кадре.
+local function TriggerFire(clickX, clickY)
+    local char = LocalPlayer.Character
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if TriggerCtrl.mode == "activate" and tool then
+        local before = TriggerReadAmmo(tool)
+        if before == nil then
+            -- Патрон не читается — проверить Activate нельзя, работаем
+            -- старым надёжным способом через виртуальный клик.
+            TriggerCtrl.mode = "mouse"
+        else
+            local ok = pcall(function() tool:Activate() end)
+            if ok then
+                if not TriggerCtrl.verified and TriggerCtrl.verifyTool == nil then
+                    TriggerCtrl.verifyTool = tool
+                    TriggerCtrl.verifyBefore = before
+                    TriggerCtrl.verifyMin = before
+                    TriggerCtrl.verifyUntil = os.clock() + 0.15
+                end
+                return
+            end
+            TriggerCtrl.mode = "mouse"
+            print("[xastra trigger] Activate failed -> mouse click mode")
+        end
+    end
+    local mp = UIS:GetMouseLocation()
+    local x = clickX or mp.X
+    local y = clickY or mp.Y
+    if not TriggerFireMouse(x, y) and tool then
+        pcall(function() tool:Activate() end)
     end
 end
 
-trackConnect(RunService.RenderStepped, function()
+-- Проверка первого выстрела через Activate: патрон должен уменьшиться.
+local function TriggerVerifyTick(now)
+    local vtool = TriggerCtrl.verifyTool
+    if not vtool then return end
+    local char = LocalPlayer.Character
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if tool ~= vtool then
+        TriggerCtrl.verifyTool = nil
+        return
+    end
+    local cur = TriggerReadAmmo(vtool)
+    if cur == nil then
+        TriggerCtrl.verifyTool = nil
+        return
+    end
+    if cur < (TriggerCtrl.verifyMin or cur) then TriggerCtrl.verifyMin = cur end
+    if (TriggerCtrl.verifyMin or cur) < (TriggerCtrl.verifyBefore or cur) then
+        TriggerCtrl.verifyTool = nil
+        TriggerCtrl.verified = true
+        print("[xastra trigger] Activate works -> same-frame shots")
+        return
+    end
+    if now >= (TriggerCtrl.verifyUntil or 0) then
+        TriggerCtrl.verifyTool = nil
+        TriggerCtrl.mode = "mouse"
+        print("[xastra trigger] Activate did not consume ammo -> mouse click mode")
+    end
+end
+
+local function TriggerOnFrame()
+    local frameNow = os.clock()
+    pcall(TriggerVerifyTick, frameNow)
     if not Config.Trigger.Active then
         return
     end
@@ -3013,9 +3520,28 @@ trackConnect(RunService.RenderStepped, function()
 
     TriggerFire()
     if SilentAimActive() then pcall(GetSilentAimTarget) end
+end
+
+-- Triggerbot runs right after the default camera has been updated for this
+-- frame (priority Camera + 1): the hitbox scan therefore uses the fresh
+-- camera matrix/mouse ray of the current mouse position instead of the
+-- previous frame's, and the shot is issued before the frame is rendered.
+local TRIGGER_RENDER_BIND = "xastraTriggerBot"
+local function TriggerRenderStep()
+    if unloaded then return end
+    pcall(TriggerOnFrame)
+end
+local bindOk = pcall(function()
+    RunService:BindToRenderStep(TRIGGER_RENDER_BIND, Enum.RenderPriority.Camera.Value + 1, TriggerRenderStep)
 end)
+if not bindOk then
+    -- Fallback if BindToRenderStep is unavailable: regular RenderStepped.
+    trackConnect(RunService.RenderStepped, TriggerRenderStep)
+end
+end -- triggerbot block
 
 -- ====================== AUTOSHOT (1v1 HOSTER REACTION) ======================
+do -- autoshot block (keeps its locals out of the main chunk)
 -- Хостер — выбранный через меню игрок (3-й игрок между дуэлянтами).
 -- Его выстрел определяется по уменьшению Ammo (IntValue/NumberValue/StringValue
 -- либо атрибут "Ammo") в экипированном Tool — тот же признак, что в META V3.
@@ -3032,7 +3558,7 @@ local AutoShotCurrentTool = nil
 local AutoShotLocalTool = nil
 local AutoShotBusy = false
 local AutoShotGeneration = 0
-local AutoShotStats = { detected = 0, fired = 0, state = "idle" }
+local AutoShotStats = { detected = 0, ignored = 0, fired = 0, state = "idle" }
 
 local function AutoShotToNumber(v)
     if type(v) == "number" then return v end
@@ -3107,13 +3633,22 @@ local function AutoShotHasWord(n, word)
     return false
 end
 
+-- True only for Double-Barrel SG (имена вида "Double-Barrel SG", "DB", ...).
+-- Используется и для выбора количества выстрелов, и как жёсткий фильтр:
+-- AutoShot реагирует только на выстрел хостера из DB.
+local function AutoShotIsDBTool(tool)
+    if not tool or not tool.Parent then return false end
+    local n = string.lower(tool.Name)
+    return string.find(n, "double-barrel", 1, true) ~= nil
+        or string.find(n, "double barrel", 1, true) ~= nil
+        or string.find(n, "doublebarrel", 1, true) ~= nil
+        or AutoShotHasWord(n, "db")
+end
+
 local function AutoShotWeaponShots(tool)
     if not tool or not tool.Parent then return nil end
+    if AutoShotIsDBTool(tool) then return 1 end
     local n = string.lower(tool.Name)
-    if string.find(n, "double-barrel", 1, true) or string.find(n, "double barrel", 1, true)
-        or string.find(n, "doublebarrel", 1, true) or AutoShotHasWord(n, "db") then
-        return 1
-    end
     if string.find(n, "revolver", 1, true) or AutoShotHasWord(n, "rev") then
         return 6
     end
@@ -3336,6 +3871,189 @@ local function AutoShotFireSeries(gen)
     end
 end
 
+-- ====================== AUTOSHOT: TEST-SHOT FILTER ======================
+-- Only two hoster test cases are ignored:
+--   * shot under himself  - straight down, or the aim point is on the ground
+--     under/around/in front of his feet (ground level, in front of his facing,
+--     no player on the shot line);
+--   * shot behind his back - horizontal aim direction points opposite to the
+--     hoster's body facing (HumanoidRootPart.LookVector).
+-- Every other DB shot reacts, even if the replicated BodyEffects.MousePos is
+-- lagging, points away from the target or is missing: no "player must be in
+-- the cone" requirement, so normal shots are never lost. A ground shot with a
+-- (knocked) player on the line or at the aim point counts as a real shot.
+-- Stored in the executor env table (RuntimeEnv), so this adds no top-level
+-- locals (Madium register limit).
+RuntimeEnv.xastraAutoShotFilter = ({
+    -- Automatic thresholds (no user sliders).
+    DOWN_DOT = -0.93,           -- ~68 deg down or steeper = shot under himself
+    GROUND_DROP = 2.0,          -- aim point at least this far below root center
+    GROUND_RADIUS = 45,         -- ground point within this horizontal radius (st)
+    GROUND_FRONT_DOT = 0.25,    -- and in front of the body facing (~within 75 deg)
+    PLAYER_RAY_RADIUS = 3.0,    -- player this close to the shot line = real shot
+    PLAYER_AIM_RADIUS = 6.0,    -- player this close to the aim point = real shot
+    BEHIND_DOT = -0.55,         -- horizontal aim >~123 deg off body facing = behind back
+    BAD_AIM_DIST = 1.5,         -- MousePos right at the hoster = unusable, react
+} :: any)
+
+-- Returns aimOrigin, aimPoint, source ("mousepos" | "facing" | "none").
+function RuntimeEnv.xastraAutoShotFilter.HostAimData(char)
+    if not char then return nil, nil, "none" end
+    local origin = nil
+    local head = char:FindFirstChild("Head")
+    if head and head:IsA("BasePart") then
+        origin = head.Position
+    else
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        if hrp and hrp:IsA("BasePart") then
+            origin = hrp.Position + Vector3.new(0, 1.5, 0)
+        end
+    end
+    if typeof(origin) ~= "Vector3" then return nil, nil, "none" end
+
+    local bodyEffects = char:FindFirstChild("BodyEffects")
+    local mousePos = bodyEffects and bodyEffects:FindFirstChild("MousePos")
+    if mousePos then
+        local ok, value = pcall(function() return mousePos.Value end)
+        if ok and typeof(value) == "Vector3" then
+            local x, y, z = value.X, value.Y, value.Z
+            if x == x and y == y and z == z then
+                local mag = math.sqrt(x * x + y * y + z * z)
+                if mag > 0.01 and mag < 1e6 then
+                    return origin, value, "mousepos"
+                end
+            end
+        end
+    end
+
+    -- Fallback: horizontal facing of the hoster. Vertical aim cannot be
+    -- recovered from it, so only the "aimed at a player" check applies.
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if root and root:IsA("BasePart") then
+        local look = root.CFrame.LookVector
+        local lm = math.sqrt(look.X * look.X + look.Z * look.Z)
+        if lm > 0.05 then
+            local fx, fz = look.X / lm, look.Z / lm
+            return origin, origin + Vector3.new(fx * 100, 0, fz * 100), "facing"
+        end
+    end
+    return origin, nil, "none"
+end
+
+-- Returns ok (true = react, false = ignore test shot), human-readable reason
+-- (shown in [xastra autoshot] log). Ignored only: shot under the hoster
+-- himself or behind his back. Missing/unusual aim data reacts (fail-open),
+-- because losing a real shot is worse than reacting to a rare test shot.
+function RuntimeEnv.xastraAutoShotFilter.IsForwardShot(hoster, char)
+    local F = RuntimeEnv.xastraAutoShotFilter
+    local origin, aimPoint, source = F.HostAimData(char)
+    if typeof(origin) ~= "Vector3" or typeof(aimPoint) ~= "Vector3" then
+        return true, "no aim data (react fallback)"
+    end
+    local ax, ay, az = aimPoint.X - origin.X, aimPoint.Y - origin.Y, aimPoint.Z - origin.Z
+    local aimDist = math.sqrt(ax * ax + ay * ay + az * az)
+    if aimDist < 0.001 then
+        return true, "aim point at hoster head (react fallback)"
+    end
+    ax, ay, az = ax / aimDist, ay / aimDist, az / aimDist
+
+    if source ~= "mousepos" then
+        -- No usable MousePos (facing fallback): react, the shot is not a
+        -- detected self/behind test.
+        return true, "react (facing fallback)"
+    end
+    if aimDist < F.BAD_AIM_DIST then
+        -- Replicated MousePos sits on the hoster himself: unusable value,
+        -- do not treat a normal shot as a self test.
+        return true, "aim data at hoster (react fallback)"
+    end
+
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local rootIsPart = root ~= nil and root:IsA("BasePart")
+    local rootPos = nil
+    if rootIsPart then rootPos = root.Position end
+
+    -- Body facing (horizontal): root LookVector, Head as fallback.
+    local look = nil
+    if rootIsPart and root.CFrame then look = root.CFrame.LookVector end
+    if look == nil then
+        local head = char:FindFirstChild("Head")
+        if head and head:IsA("BasePart") and head.CFrame then
+            look = head.CFrame.LookVector
+        end
+    end
+    local fx, fz, fm = 0, 0, 0
+    if look ~= nil then
+        fx, fz = look.X, look.Z
+        fm = math.sqrt(fx * fx + fz * fz)
+        if fm > 0.05 then fx, fz = fx / fm, fz / fm end
+    end
+
+    -- Behind his back: horizontal aim points opposite to body facing.
+    local hm = math.sqrt(ax * ax + az * az)
+    if fm > 0.05 and hm > 0.15 then
+        local dot = (ax * fx + az * fz) / hm
+        if dot <= F.BEHIND_DOT then
+            return false, string.format("shot behind hoster's back (dot %.2f)", dot)
+        end
+    end
+
+    -- Shot under himself: straight down, or the aim point is on the ground
+    -- near/in front of his own feet (street test shot, as in the videos).
+    local groundShot, groundWhy = false, nil
+    if ay <= F.DOWN_DOT then
+        groundShot = true
+        groundWhy = string.format("straight down %.1f st", aimDist)
+    elseif rootPos ~= nil and aimPoint.Y <= rootPos.Y - F.GROUND_DROP and ay < -0.10 then
+        local hx, hz = aimPoint.X - rootPos.X, aimPoint.Z - rootPos.Z
+        local horiz = math.sqrt(hx * hx + hz * hz)
+        if horiz <= F.GROUND_RADIUS then
+            local frontDot = 1
+            if fm > 0.05 and horiz > 0.5 then
+                frontDot = (hx * fx + hz * fz) / horiz
+            end
+            if frontDot >= F.GROUND_FRONT_DOT then
+                groundShot = true
+                groundWhy = string.format("ground %.1f st from feet", horiz)
+            end
+        end
+    end
+    if not groundShot then
+        return true, string.format("react (aim %.0f st)", aimDist)
+    end
+
+    -- A player on the shot line or at the aim point turns a ground shot into a
+    -- real shot (e.g. a knocked player lying on the road).
+    local nearPlayer = false
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= hoster and not nearPlayer then
+            local pchar = plr.Character
+            if pchar then
+                for _, partName in ipairs({ "Head", "UpperTorso", "Torso", "HumanoidRootPart" }) do
+                    local part = pchar:FindFirstChild(partName)
+                    if part and part:IsA("BasePart") then
+                        local tx, ty, tz = part.Position.X - origin.X, part.Position.Y - origin.Y, part.Position.Z - origin.Z
+                        local along = tx * ax + ty * ay + tz * az
+                        if along < 0 then along = 0 elseif along > aimDist then along = aimDist end
+                        local px, py, pz = tx - ax * along, ty - ay * along, tz - az * along
+                        local perp = math.sqrt(px * px + py * py + pz * pz)
+                        local qx, qy, qz = part.Position.X - aimPoint.X, part.Position.Y - aimPoint.Y, part.Position.Z - aimPoint.Z
+                        local toAim = math.sqrt(qx * qx + qy * qy + qz * qz)
+                        if perp <= F.PLAYER_RAY_RADIUS or toAim <= F.PLAYER_AIM_RADIUS then
+                            nearPlayer = true
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if nearPlayer then
+        return true, "ground shot with a player in line"
+    end
+    return false, string.format("shot under hoster (%s)", tostring(groundWhy))
+end
+
 local function AutoShotUpdate()
     -- Отпускание бинда: если InputEnded не пришёл, но IsKeyDown /
     -- IsMouseButtonPressed уже false после подтверждённого нажатия — снимаем
@@ -3407,23 +4125,48 @@ local function AutoShotUpdate()
 
     -- Патроны у хостера упали => это его выстрел.
     if prev ~= nil and curr < prev then
-        AutoShotStats.detected += 1
-        print(string.format("[xastra autoshot] hoster shot: %s ammo %s -> %s", tool.Name, tostring(prev), tostring(curr)))
-        if not AutoShotBusy then
-            AutoShotBusy = true
-            AutoShotGeneration += 1
-            AutoShotStats.state = "queued"
-            local gen = AutoShotGeneration
-            task.spawn(function()
-                local ok, err = pcall(AutoShotFireSeries, gen)
-                if ok then
-                    print("[xastra autoshot] " .. tostring(AutoShotStats.state))
-                else
-                    AutoShotStats.state = "error: " .. tostring(err)
-                    print("[xastra autoshot] error: " .. tostring(err))
-                end
-                if gen == AutoShotGeneration then AutoShotBusy = false end
-            end)
+        if not AutoShotIsDBTool(tool) then
+            -- Только DB: выстрелы из другого оружия (Revolver и т.п.) игнорируем.
+            AutoShotStats.ignored += 1
+            AutoShotStats.state = "ignored: not DB (" .. tostring(tool.Name) .. ")"
+            print(string.format("[xastra autoshot] hoster shot: %s ammo %s -> %s | IGNORE (not DB)",
+                tool.Name, tostring(prev), tostring(curr)))
+        else
+            AutoShotStats.detected += 1
+            -- Автоматический фильтр: реагируем только если луч прицела DB
+            -- проходит через другого игрока. Тестовые выстрелы в пол/под себя/
+            -- в воздух/назад отбрасываются.
+            local forwardOk, forwardWhy = true, "filter error"
+            local okFilter, resOk, resWhy = pcall(RuntimeEnv.xastraAutoShotFilter.IsForwardShot, hoster, char)
+            if okFilter then
+                forwardOk, forwardWhy = resOk == true, tostring(resWhy)
+            else
+                -- Ошибка фильтра не должна отключать AutoShot: работаем как
+                -- исходный скрипт (реагируем на сброс патронов) и пишем причину.
+                forwardOk, forwardWhy = true, "filter error: " .. tostring(resOk)
+            end
+            print(string.format("[xastra autoshot] hoster shot: %s ammo %s -> %s | %s (%s)",
+                tool.Name, tostring(prev), tostring(curr),
+                forwardOk and "REACT" or "IGNORE", tostring(forwardWhy)))
+            if not forwardOk then
+                AutoShotStats.ignored += 1
+                AutoShotStats.state = "ignored: " .. tostring(forwardWhy)
+            elseif not AutoShotBusy then
+                AutoShotBusy = true
+                AutoShotGeneration += 1
+                AutoShotStats.state = "queued"
+                local gen = AutoShotGeneration
+                task.spawn(function()
+                    local ok, err = pcall(AutoShotFireSeries, gen)
+                    if ok then
+                        print("[xastra autoshot] " .. tostring(AutoShotStats.state))
+                    else
+                        AutoShotStats.state = "error: " .. tostring(err)
+                        print("[xastra autoshot] error: " .. tostring(err))
+                    end
+                    if gen == AutoShotGeneration then AutoShotBusy = false end
+                end)
+            end
         end
     end
 end
@@ -3496,6 +4239,7 @@ trackConnect(Players.PlayerRemoving, function(plr)
 end)
 
 trackConnect(RunService.Heartbeat, CheckAutoShot)
+end -- autoshot block
 
 -- ====================== HOTKEYS ======================
 local function InputMatchesBind(input, bind)
@@ -3643,6 +4387,7 @@ UnloadScript = function()
     Config.BoxESP.Enabled = false
     Config.NameESP.Enabled = false
     AutoShotHeld = false
+    pcall(function() RunService:UnbindFromRenderStep("xastraTriggerBot") end)
     if ResetAutoShotState then pcall(ResetAutoShotState) end
     for _, connection in ipairs(connections) do
         pcall(function() connection:Disconnect() end)
