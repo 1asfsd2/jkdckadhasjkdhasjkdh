@@ -62,7 +62,6 @@ local oldAdmin = (hiddenUi and hiddenUi:FindFirstChild("xastraAdmin"))
     or PlayerGui:FindFirstChild("xastraAdmin")
 if oldAdmin then oldAdmin:Destroy() end
 
-
 -- Track this instance's event connections for full unload.
 local connections = {}
 local unloaded = false
@@ -73,17 +72,17 @@ local function trackConnect(signal, callback)
 end
 
 local C = {
-    Background = Color3.fromRGB(13, 13, 13),
-    Sidebar = Color3.fromRGB(19, 19, 19),
-    Panel = Color3.fromRGB(24, 24, 24),
-    Input = Color3.fromRGB(16, 16, 16),
-    Border = Color3.fromRGB(48, 48, 48),
-    Pink = Color3.fromRGB(103, 45, 181),
-    PinkLight = Color3.fromRGB(181, 133, 255),
+    Background = Color3.fromRGB(18, 20, 23),
+    Sidebar = Color3.fromRGB(20, 21, 25),
+    Panel = Color3.fromRGB(20, 22, 25),
+    Input = Color3.fromRGB(24, 25, 29),
+    Border = Color3.fromRGB(38, 40, 44),
+    Pink = Color3.fromRGB(181, 190, 207),
+    PinkLight = Color3.fromRGB(220, 226, 238),
     Text = Color3.fromRGB(225, 225, 225),
     Muted = Color3.fromRGB(155, 155, 155),
     Off = Color3.fromRGB(45, 45, 45),
-    Selected = Color3.fromRGB(49, 23, 79),
+    Selected = Color3.fromRGB(45, 48, 56),
 }
 
 
@@ -136,8 +135,10 @@ local Config = {
     },
     BoxESP = { Enabled = false },
     NameESP = { Enabled = false },
+    ESP = { VisibleOnly = true },
     KnockCheck = { Enabled = true },
     AdminList = { Enabled = false },
+    Fling = { Enabled = false },
 }
 
 local toggleSetters = {}
@@ -148,7 +149,7 @@ local listeningTarget = nil -- "MenuKey", "TriggerKey" or "AutoShotKey"
 
 local function corner(obj, radius)
     local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 0)
+    c.CornerRadius = UDim.new(0, radius or 0)
     c.Parent = obj
 end
 
@@ -404,215 +405,157 @@ local MD = (function()
     return API
 end)()
 
--- Admin window state lives in this block; only the two entry points are
--- visible outside. Keeps the main chunk under the 200-local limit of an
--- unoptimized Luau compiler (Madium compiles scripts with optimization off).
+-- Admin List: glass-style window
 local CreateAdminWindow: any = nil
 local DestroyAdminWindow: any = nil
 do
-local _adminGroup = nil
-local _adminScroll = nil
-local _adminCountLabel = nil
-local _adminLastHeight = nil
-local ADMIN_WINDOW_WIDTH = 250
-local ADMIN_HEADER_HEIGHT = 50
-local ADMIN_LIST_HEADER = 28
-local ADMIN_BOTTOM_PADDING = 8
-local ADMIN_EMPTY_CONTENT_HEIGHT = 36
-local ADMIN_ROW_HEIGHT = 38
-local ADMIN_ROW_GAP = 4
-local ADMIN_WINDOW_MIN_HEIGHT = ADMIN_HEADER_HEIGHT + ADMIN_LIST_HEADER + ADMIN_EMPTY_CONTENT_HEIGHT + ADMIN_BOTTOM_PADDING
-local ADMIN_WINDOW_MAX_HEIGHT = 420
-local function ComputeAdminWindowHeight(staffCount)
-    staffCount = math.max(0, math.floor(tonumber(staffCount) or 0))
-    local contentH = ADMIN_EMPTY_CONTENT_HEIGHT
-    if staffCount > 0 then
-        contentH = staffCount * ADMIN_ROW_HEIGHT + (staffCount - 1) * ADMIN_ROW_GAP
-    end
-    return math.clamp(ADMIN_HEADER_HEIGHT + ADMIN_LIST_HEADER + contentH + ADMIN_BOTTOM_PADDING, ADMIN_WINDOW_MIN_HEIGHT, ADMIN_WINDOW_MAX_HEIGHT)
+local group, scroll, countLabel, lastHeight
+local WIDTH, HEADER, LIST_HEADER, ROW, GAP, BOTTOM = 270, 48, 30, 42, 5, 10
+local MIN_HEIGHT, MAX_HEIGHT = 122, 420
+local function surface(frame, radius, color, transparency)
+    frame.BackgroundColor3 = color
+    frame.BackgroundTransparency = transparency
+    frame.BorderSizePixel = 0
+    corner(frame, radius)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(205, 218, 237)
+    stroke.Transparency = 0.65
+    stroke.Thickness = 1
+    stroke.Parent = frame
 end
-local function UpdateAdminList()
-    if not _adminGroup or not _adminScroll then return end
-    pcall(function()
-        for _, child in ipairs(_adminScroll:GetChildren()) do
-            if not child:IsA("UIListLayout") then child:Destroy() end
-        end
-        local staffCount = 0
-        for _, player in ipairs(Players:GetPlayers()) do
-            if player == LocalPlayer then continue end
-            local okMod, isMod, label = pcall(MD.isMod, player)
-            if okMod and isMod then
-                staffCount = staffCount + 1
-                local row = Instance.new("Frame")
-                row.Name = "AdminRow"
-                row.Size = UDim2.new(1, -6, 0, ADMIN_ROW_HEIGHT)
-                row.BackgroundColor3 = C.Input
-                row.BorderSizePixel = 0
-                row.Parent = _adminScroll
-                corner(row, 5)
-                local dot = Instance.new("Frame")
-                dot.Size = UDim2.fromOffset(8, 8)
-                dot.Position = UDim2.new(0, 9, 0.5, -4)
-                dot.BackgroundColor3 = C.Pink
-                dot.BorderSizePixel = 0
-                dot.Parent = row
-                corner(dot, 4)
-                local nameLabel = makeLabel(
-                    row,
-                    player.Name .. " (" .. player.DisplayName .. ")",
-                    11,
-                    C.Text,
-                    Enum.Font.Gotham
-                )
-                nameLabel.Size = UDim2.new(1, -34, 0, 17)
-                nameLabel.Position = UDim2.new(0, 24, 0, 2)
-                nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-                local roleLabel = makeLabel(row, label or "Mod", 10, C.Muted, Enum.Font.Gotham)
-                roleLabel.Size = UDim2.new(1, -34, 0, 15)
-                roleLabel.Position = UDim2.new(0, 24, 0, 19)
-                roleLabel.TextTruncate = Enum.TextTruncate.AtEnd
+local function update()
+    if not group or not scroll then return end
+    local current = group
+    local staff = {}
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local ok, isMod, label = pcall(MD.isMod, player)
+            if ok and isMod then
+                table.insert(staff, {player = player, label = label})
             end
         end
-        if staffCount == 0 then
-            local empty = makeLabel(_adminScroll, "No staff online.", 11, C.Muted, Enum.Font.Gotham)
-            empty.Size = UDim2.new(1, 0, 0, ADMIN_EMPTY_CONTENT_HEIGHT)
-            empty.TextXAlignment = Enum.TextXAlignment.Center
-        end
-        if _adminCountLabel then
-            _adminCountLabel.Text = tostring(staffCount)
-        end
-        local targetHeight = ComputeAdminWindowHeight(staffCount)
-        if _adminLastHeight ~= targetHeight then
-            _adminLastHeight = targetHeight
-            TweenService:Create(_adminGroup, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                Size = UDim2.new(0, ADMIN_WINDOW_WIDTH, 0, targetHeight)
-            }):Play()
-        end
-    end)
+    end
+    if group ~= current or not scroll then return end
+    for _, child in ipairs(scroll:GetChildren()) do
+        if not child:IsA("UIListLayout") then child:Destroy() end
+    end
+    for i, entry in ipairs(staff) do
+        local player = entry.player
+        local row = Instance.new("Frame")
+        row.Name = "AdminRow"
+        row.LayoutOrder = i
+        row.Size = UDim2.new(1, -8, 0, ROW)
+        row.Parent = scroll
+        surface(row, 9, Color3.fromRGB(45, 50, 60), 0.28)
+        local dot = Instance.new("Frame")
+        dot.Size = UDim2.fromOffset(8, 8)
+        dot.Position = UDim2.new(0, 10, 0.5, -4)
+        dot.BackgroundColor3 = C.Pink
+        dot.BorderSizePixel = 0
+        dot.Parent = row
+        corner(dot, 4)
+        local name = makeLabel(row, player.DisplayName .. " (@" .. player.Name .. ")", 11, C.Text, Enum.Font.GothamMedium)
+        name.Position = UDim2.fromOffset(25, 4)
+        name.Size = UDim2.new(1, -33, 0, 18)
+        name.TextTruncate = Enum.TextTruncate.AtEnd
+        local role = makeLabel(row, entry.label or "Mod", 10, C.Muted, Enum.Font.Gotham)
+        role.Position = UDim2.fromOffset(25, 22)
+        role.Size = UDim2.new(1, -33, 0, 15)
+        role.TextTruncate = Enum.TextTruncate.AtEnd
+    end
+    if #staff == 0 then
+        local empty = makeLabel(scroll, "No staff online.", 11, C.Muted, Enum.Font.Gotham)
+        empty.Size = UDim2.new(1, -8, 0, 34)
+        empty.TextXAlignment = Enum.TextXAlignment.Center
+    end
+    if countLabel then countLabel.Text = tostring(#staff) end
+    local content = #staff == 0 and 34 or (#staff * ROW + (#staff - 1) * GAP)
+    local height = math.clamp(HEADER + LIST_HEADER + content + BOTTOM, MIN_HEIGHT, MAX_HEIGHT)
+    if lastHeight ~= height then
+        lastHeight = height
+        TweenService:Create(group, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.fromOffset(WIDTH, height)}):Play()
+    end
 end
 function DestroyAdminWindow()
-    local group = _adminGroup
-    _adminGroup = nil
-    _adminScroll = nil
-    _adminCountLabel = nil
-    _adminLastHeight = nil
-    if group and group.Parent then
-        pcall(function() group.Parent:Destroy() end)
-    end
+    local old = group
+    group, scroll, countLabel, lastHeight = nil, nil, nil, nil
+    if old and old.Parent then old.Parent:Destroy() end
 end
 function CreateAdminWindow()
-    if _adminGroup then return end
+    if group then return end
     local ok = pcall(function()
-        local aGui = Instance.new("ScreenGui")
-        aGui.Name = "xastraAdmin"
-        aGui.ResetOnSpawn = false
-        aGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        aGui.DisplayOrder = 9991
-        SetGuiParent(aGui)
-        local group = Instance.new("Frame")
-        group.Name = "AdminGroup"
-        group.BackgroundColor3 = C.Background
-        group.BorderSizePixel = 0
-        group.Position = UDim2.new(0.015, 0, 0.35, 0)
-        group.Size = UDim2.new(0, ADMIN_WINDOW_WIDTH, 0, ADMIN_WINDOW_MIN_HEIGHT)
-        group.Parent = aGui
-        corner(group, 7)
-        outline(group, C.Border)
-        _adminGroup = group
-        local topBar = Instance.new("Frame")
-        topBar.Name = "TopBar"
-        topBar.Size = UDim2.new(1, 0, 0, 4)
-        topBar.BackgroundColor3 = C.Pink
-        topBar.BorderSizePixel = 0
-        topBar.Parent = group
-        local adminGradient = Instance.new("UIGradient")
-        adminGradient.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(65, 24, 120)),
-            ColorSequenceKeypoint.new(0.35, Color3.fromRGB(125, 48, 210)),
-            ColorSequenceKeypoint.new(0.7, Color3.fromRGB(91, 39, 170)),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 83, 245))
-        })
-        adminGradient.Parent = topBar
-        local logo = makeLabel(group, "◆", 22, C.PinkLight, Enum.Font.GothamMedium)
-        logo.Position = UDim2.fromOffset(12, 7)
-        logo.Size = UDim2.fromOffset(34, 34)
-        logo.TextXAlignment = Enum.TextXAlignment.Center
-        local aTitle = makeLabel(group, "Admins List", 14, C.Text, Enum.Font.GothamMedium)
-        aTitle.Position = UDim2.fromOffset(50, 14)
-        aTitle.Size = UDim2.new(1, -60, 0, 20)
-        local headerLine = Instance.new("Frame")
-        headerLine.Position = UDim2.fromOffset(10, 44)
-        headerLine.Size = UDim2.new(1, -20, 0, 1)
-        headerLine.BackgroundColor3 = C.Border
-        headerLine.BorderSizePixel = 0
-        headerLine.Parent = group
-        local listBox = Instance.new("Frame")
-        listBox.Name = "StaffListBox"
-        listBox.Position = UDim2.new(0, 10, 0, ADMIN_HEADER_HEIGHT)
-        listBox.Size = UDim2.new(1, -20, 1, -(ADMIN_HEADER_HEIGHT + ADMIN_BOTTOM_PADDING))
-        listBox.BackgroundColor3 = C.Panel
-        listBox.BorderSizePixel = 0
-        listBox.Parent = group
-        corner(listBox, 5)
-        outline(listBox, C.Border)
-        local listHeading = makeLabel(listBox, "Online Staff", 11, C.Text, Enum.Font.GothamMedium)
-        listHeading.Position = UDim2.fromOffset(10, 0)
-        listHeading.Size = UDim2.new(1, -70, 0, ADMIN_LIST_HEADER)
-        _adminCountLabel = makeLabel(listBox, "0", 11, C.Muted, Enum.Font.GothamMedium)
-        _adminCountLabel.AnchorPoint = Vector2.new(1, 0)
-        _adminCountLabel.Position = UDim2.new(1, -10, 0, 0)
-        _adminCountLabel.Size = UDim2.fromOffset(48, ADMIN_LIST_HEADER)
-        _adminCountLabel.TextXAlignment = Enum.TextXAlignment.Right
-        local listLine = Instance.new("Frame")
-        listLine.Position = UDim2.new(0, 10, 0, ADMIN_LIST_HEADER - 1)
-        listLine.Size = UDim2.new(1, -20, 0, 1)
-        listLine.BackgroundColor3 = C.Border
-        listLine.BorderSizePixel = 0
-        listLine.Parent = listBox
-        _adminScroll = Instance.new("ScrollingFrame")
-        _adminScroll.Name = "StaffScroll"
-        _adminScroll.Size = UDim2.new(1, -8, 1, -ADMIN_LIST_HEADER)
-        _adminScroll.Position = UDim2.new(0, 4, 0, ADMIN_LIST_HEADER)
-        _adminScroll.BackgroundTransparency = 1
-        _adminScroll.BorderSizePixel = 0
-        _adminScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-        _adminScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        _adminScroll.ScrollingDirection = Enum.ScrollingDirection.Y
-        _adminScroll.ScrollBarThickness = 3
-        _adminScroll.ScrollBarImageColor3 = C.Pink
-        _adminScroll.Parent = listBox
+        local adminGui = Instance.new("ScreenGui")
+        adminGui.Name = "xastraAdmin"
+        adminGui.ResetOnSpawn = false
+        adminGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        adminGui.DisplayOrder = 9991
+        SetGuiParent(adminGui)
+        local frame = Instance.new("Frame")
+        frame.Name = "AdminGroup"
+        frame.Position = UDim2.new(0.015, 0, 0.35, 0)
+        frame.Size = UDim2.fromOffset(WIDTH, MIN_HEIGHT)
+        frame.Parent = adminGui
+        group = frame
+        surface(frame, 16, Color3.fromRGB(25, 28, 33), 0.20)
+        local tint = Instance.new("UIGradient")
+        tint.Rotation = 115
+        tint.Color = ColorSequence.new(Color3.fromRGB(145, 158, 180), Color3.fromRGB(65, 72, 85))
+        tint.Parent = frame
+        local title = makeLabel(frame, "◆  Admin List", 15, C.Text, Enum.Font.GothamMedium)
+        title.Position = UDim2.fromOffset(14, 8)
+        title.Size = UDim2.new(1, -28, 0, 32)
+        local box = Instance.new("Frame")
+        box.Name = "StaffListBox"
+        box.Position = UDim2.fromOffset(10, HEADER)
+        box.Size = UDim2.new(1, -20, 1, -(HEADER + BOTTOM))
+        box.Parent = frame
+        surface(box, 10, Color3.fromRGB(25, 28, 33), 0.35)
+        local heading = makeLabel(box, "Online Staff", 11, C.Text, Enum.Font.GothamMedium)
+        heading.Position = UDim2.fromOffset(10, 0)
+        heading.Size = UDim2.new(1, -60, 0, LIST_HEADER)
+        countLabel = makeLabel(box, "0", 11, C.Muted, Enum.Font.GothamMedium)
+        countLabel.Position = UDim2.new(1, -50, 0, 0)
+        countLabel.Size = UDim2.fromOffset(38, LIST_HEADER)
+        countLabel.TextXAlignment = Enum.TextXAlignment.Right
+        scroll = Instance.new("ScrollingFrame")
+        scroll.Name = "StaffScroll"
+        scroll.Position = UDim2.fromOffset(4, LIST_HEADER)
+        scroll.Size = UDim2.new(1, -8, 1, -LIST_HEADER)
+        scroll.BackgroundTransparency = 1
+        scroll.BorderSizePixel = 0
+        scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+        scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+        scroll.ScrollBarThickness = 3
+        scroll.ScrollBarImageColor3 = C.Pink
+        scroll.Parent = box
         local layout = Instance.new("UIListLayout")
-        layout.Padding = UDim.new(0, ADMIN_ROW_GAP)
+        layout.Padding = UDim.new(0, GAP)
         layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
         layout.SortOrder = Enum.SortOrder.LayoutOrder
-        layout.Parent = _adminScroll
+        layout.Parent = scroll
         if MD and MD.Rescan then pcall(MD.Rescan) end
-        UpdateAdminList()
+        update()
         task.spawn(function()
-            while _adminGroup == group do
+            while group == frame do
                 task.wait(0.6)
-                pcall(UpdateAdminList)
+                if group == frame then pcall(update) end
             end
         end)
-        local dragging = false
-        local dragStart, startPos
-        trackConnect(group.InputBegan, function(input)
+        local dragging, dragStart, startPos = false, nil, nil
+        trackConnect(frame.InputBegan, function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 then
-                dragging = true
-                dragStart = input.Position
-                startPos = group.Position
+                dragging, dragStart, startPos = true, input.Position, frame.Position
             end
         end)
         trackConnect(UIS.InputChanged, function(input)
-            if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            if dragging and group == frame and input.UserInputType == Enum.UserInputType.MouseMovement then
                 local delta = input.Position - dragStart
-                group.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+                frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
             end
         end)
         trackConnect(UIS.InputEnded, function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 then
-                dragging = false
-            end
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
         end)
     end)
     if not ok then DestroyAdminWindow() end
@@ -620,29 +563,83 @@ end
 end -- admin window block
 
 
+-- Frosted glass approximation: translucent tint, diagonal reflection and rim.
+-- Roblox does not expose per-GuiObject background refraction.
+local function glassSurface(frame, radius, strength)
+    radius = radius or 16
+    frame.BackgroundColor3 = Color3.fromRGB(25, 28, 33)
+    frame.BackgroundTransparency = 0.24
+    frame.BorderSizePixel = 0
+    local tint = Instance.new("UIGradient")
+    tint.Name = "GlassTint"
+    tint.Rotation = 115
+    tint.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(180, 193, 212)),
+        ColorSequenceKeypoint.new(0.42, Color3.fromRGB(105, 117, 137)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(65, 72, 85))
+    })
+    tint.Parent = frame
+    local sheen = Instance.new("Frame")
+    sheen.Name = "GlassReflection"
+    sheen.Size = UDim2.fromScale(1, 1)
+    sheen.BackgroundColor3 = Color3.fromRGB(220, 232, 255)
+    sheen.BackgroundTransparency = 0.84
+    sheen.BorderSizePixel = 0
+    sheen.Active = false
+    sheen.ZIndex = frame.ZIndex
+    sheen.Parent = frame
+    local round = Instance.new("UICorner")
+    round.CornerRadius = UDim.new(0, radius)
+    round.Parent = sheen
+    local reflection = Instance.new("UIGradient")
+    reflection.Rotation = 35
+    reflection.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.30),
+        NumberSequenceKeypoint.new(0.18, 0.65),
+        NumberSequenceKeypoint.new(0.34, 1),
+        NumberSequenceKeypoint.new(0.53, 0.90),
+        NumberSequenceKeypoint.new(0.70, 1),
+        NumberSequenceKeypoint.new(1, 0.75)
+    })
+    reflection.Parent = sheen
+    local rim = Instance.new("UIStroke")
+    rim.Name = "GlassRim"
+    rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    rim.Color = Color3.fromRGB(205, 218, 237)
+    rim.Transparency = 0.57
+    rim.Thickness = 1
+    rim.Parent = frame
+    local edge = Instance.new("UIGradient")
+    edge.Rotation = 110
+    edge.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.05),
+        NumberSequenceKeypoint.new(0.45, 0.65),
+        NumberSequenceKeypoint.new(1, 0.25)
+    })
+    edge.Parent = rim
+end
+
+-- Horizontal menu shell
 local main = Instance.new("Frame")
 main.Name = "Main"
 main.AnchorPoint = Vector2.new(0.5, 0.5)
-main.Size = UDim2.fromOffset(600, 600)
+main.Size = UDim2.fromOffset(800, 570)
 main.Position = UDim2.fromScale(0.5, 0.5)
-main.BackgroundColor3 = C.Background
+main.BackgroundColor3 = Color3.fromRGB(14, 15, 18)
+main.BackgroundTransparency = 1
 main.BorderSizePixel = 0
-main.ClipsDescendants = false
 main.Parent = gui
-
-corner(main, 7)
-outline(main, C.Border)
+corner(main, 20)
+-- Floating menu: no enclosing window border.
 
 local uiScale = Instance.new("UIScale")
 uiScale.Parent = main
-
 local function updateScale()
     local camera = workspace.CurrentCamera
     if not camera then return end
-    local viewport = camera.ViewportSize
-    uiScale.Scale = math.min(1, (viewport.X - 24) / 600, (viewport.Y - 48) / 624)
+    local v = camera.ViewportSize
+    uiScale.Scale = math.max(0.1, math.min(1, (v.X-24)/800, (v.Y-32)/570))
 end
-
 updateScale()
 trackConnect(workspace:GetPropertyChangedSignal("CurrentCamera"), updateScale)
 if workspace.CurrentCamera then
@@ -650,70 +647,38 @@ if workspace.CurrentCamera then
 end
 
 local top = Instance.new("Frame")
-top.Size = UDim2.new(1, 0, 0, 14)
+top.Name = "Header"
+top.Position = UDim2.fromOffset(14, 14)
+top.Size = UDim2.new(1, -28, 0, 52)
+top.BackgroundTransparency = 1
 top.Active = true
-top.ZIndex = 5
-top.BackgroundColor3 = C.Border
-top.BorderSizePixel = 0
 top.Parent = main
-local topGradient = Instance.new("UIGradient")
-topGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(65, 24, 120)),
-    ColorSequenceKeypoint.new(0.35, Color3.fromRGB(125, 48, 210)),
-    ColorSequenceKeypoint.new(0.7, Color3.fromRGB(91, 39, 170)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 83, 245))
-})
-topGradient.Parent = top
 
-
-local sidebar = Instance.new("Frame")
-sidebar.Position = UDim2.fromOffset(0, 14)
-sidebar.Size = UDim2.new(0, 72, 1, -14)
-sidebar.BackgroundColor3 = C.Sidebar
-sidebar.BorderSizePixel = 0
-sidebar.Parent = main
-
-local sideLine = Instance.new("Frame")
-sideLine.Position = UDim2.new(1, -1, 0, 0)
-sideLine.Size = UDim2.new(0, 1, 1, 0)
-sideLine.BackgroundColor3 = C.Border
-sideLine.BorderSizePixel = 0
-sideLine.Parent = sidebar
-
-local logo = makeLabel(sidebar, "x", 24, C.Text, Enum.Font.GothamMedium)
-logo.Visible = false
-logo.Size = UDim2.new(1, 0, 0, 58)
-logo.TextXAlignment = Enum.TextXAlignment.Center
+local scriptLogo = makeLabel(top, "xastra", 15, C.Text, Enum.Font.GothamMedium)
+scriptLogo.Position = UDim2.fromOffset(0, 0)
+scriptLogo.Size = UDim2.fromOffset(92, 52)
+scriptLogo.TextXAlignment = Enum.TextXAlignment.Center
+scriptLogo.BackgroundTransparency = 0
+scriptLogo.BackgroundColor3 = C.Panel
+corner(scriptLogo, 26)
+glassSurface(scriptLogo, 26, 0.25)
 
 local navHolder = Instance.new("Frame")
-navHolder.Position = UDim2.fromOffset(4, 8)
-navHolder.Size = UDim2.new(1, -8, 1, -16)
-navHolder.BackgroundTransparency = 1
-navHolder.Parent = sidebar
-
-local navLayout = Instance.new("UIListLayout")
-navLayout.Padding = UDim.new(0, 3)
-navLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-navLayout.SortOrder = Enum.SortOrder.LayoutOrder
-navLayout.Parent = navHolder
+navHolder.Position = UDim2.fromOffset(102, 0)
+navHolder.Size = UDim2.new(1, -102, 0, 52)
+navHolder.BackgroundColor3 = C.Panel
+navHolder.BorderSizePixel = 0
+navHolder.Parent = top
+corner(navHolder, 26)
+glassSurface(navHolder, 26, 0.25)
 
 local content = Instance.new("Frame")
-content.Position = UDim2.fromOffset(88, 30)
-content.Size = UDim2.new(1, -104, 1, -44)
+content.Position = UDim2.fromOffset(18, 82)
+content.Size = UDim2.new(1, -36, 1, -100)
 content.BackgroundTransparency = 1
 content.Parent = main
-
-local title = makeLabel(content, "WEAPONS", 15, C.Text, Enum.Font.GothamMedium)
-title.Position = UDim2.fromOffset(0, 0)
-title.Size = UDim2.new(1, 0, 0, 25)
+local title = makeLabel(content, "", 15, C.Text, Enum.Font.GothamMedium)
 title.Visible = false
-
--- Gradient title / drag handle
-local scriptLogo = makeLabel(top, "xastra", 10, C.Text, Enum.Font.GothamMedium)
-scriptLogo.Size = UDim2.fromScale(1, 1)
-scriptLogo.TextXAlignment = Enum.TextXAlignment.Center
-scriptLogo.ZIndex = 6
-
 local pageArea = Instance.new("Frame")
 pageArea.Position = UDim2.fromOffset(0, 0)
 pageArea.Size = UDim2.new(1, 0, 1, 0)
@@ -758,51 +723,68 @@ local function makePage(name)
     return col1, col2
 end
 
+-- Rounded, softly lit glass for selected controls (no square shadow sprites).
+local function selectionGlass(button, stroke)
+    local sheen = Instance.new("UIGradient")
+    sheen.Name = "SelectionGlass"
+    sheen.Rotation = 100
+    sheen.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(0.45, Color3.fromRGB(213, 224, 242)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(158, 174, 197))
+    })
+    sheen.Parent = button
+    local rim = stroke or Instance.new("UIStroke")
+    rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    rim.Thickness = 1
+    rim.Parent = button
+    local edge = Instance.new("UIGradient")
+    edge.Rotation = 90
+    edge.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.08),
+        NumberSequenceKeypoint.new(0.55, 0.45),
+        NumberSequenceKeypoint.new(1, 0.7)
+    })
+    edge.Parent = rim
+    return function(active)
+        sheen.Enabled = active
+        rim.Color = active and Color3.fromRGB(220, 232, 250) or C.Border
+        rim.Transparency = active and 0.18 or 0.45
+        button.BackgroundColor3 = active and C.Selected or C.Input
+        button.TextColor3 = active and C.Text or C.Muted
+    end
+end
+
 local function makeSection(parent, name, height)
     local box = Instance.new("Frame")
-    box.Size = UDim2.new(1, 0, 1, 0)
+    box.Size = UDim2.new(1, 0, 0, height or 250)
     box.BackgroundColor3 = C.Panel
     box.BorderSizePixel = 0
     box.Parent = parent
 
-    corner(box, 0)
-    -- Draw a single frame, with an actual gap in its top edge for the caption.
-    -- No opaque caption background: it must not cover the surrounding panel.
-    local TextService = game:GetService("TextService")
-    local textWidth = math.ceil(TextService:GetTextSize(name, 13, Enum.Font.GothamMedium, Vector2.new(1000, 20)).X)
-    local function edge(pos, size)
-        local line = Instance.new("Frame")
-        line.BorderSizePixel = 0
-        line.BackgroundColor3 = C.Border
-        line.Position = pos
-        line.Size = size
-        line.ZIndex = box.ZIndex + 1
-        line.Parent = box
-    end
-    local left = 8
-    local right = left + textWidth + 6
-    edge(UDim2.fromOffset(0, 0), UDim2.fromOffset(left, 1))
-    edge(UDim2.fromOffset(right, 0), UDim2.new(1, -right, 0, 1))
-    edge(UDim2.fromOffset(0, 0), UDim2.new(0, 1, 1, 0))
-    edge(UDim2.new(1, -1, 0, 0), UDim2.new(0, 1, 1, 0))
-    edge(UDim2.new(0, 0, 1, -1), UDim2.new(1, 0, 0, 1))
+    corner(box, 26)
+    glassSurface(box, 26, 0.25)
     local heading = makeLabel(box, name, 13, C.Text, Enum.Font.GothamMedium)
     heading.BackgroundTransparency = 1
     heading.BorderSizePixel = 0
-    heading.Position = UDim2.fromOffset(left + 3, -8)
-    heading.Size = UDim2.fromOffset(textWidth, 16)
+    heading.Position = UDim2.fromOffset(15, 8)
+    heading.Size = UDim2.new(1, -30, 0, 20)
     heading.ZIndex = box.ZIndex + 2
     heading.TextXAlignment = Enum.TextXAlignment.Left
 
-    local scroll = Instance.new("ScrollingFrame")
-    scroll.Position = UDim2.fromOffset(8, 12)
-    scroll.Size = UDim2.new(1, -16, 1, -20)
+    -- Fixed sections use a normal Frame: no scrolling or scroll clipping.
+    local fixed = name == "Trigger" or name == "Silent aim" or name == "Timing" or name == "AutoShot"
+    local scroll: any = Instance.new(fixed and "Frame" or "ScrollingFrame")
+    scroll.Position = UDim2.fromOffset(14, 34)
+    scroll.Size = UDim2.new(1, -28, 1, -44)
     scroll.BackgroundTransparency = 1
     scroll.BorderSizePixel = 0
-    scroll.ScrollBarThickness = 3
-    scroll.ScrollBarImageColor3 = C.Pink
-    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    scroll.CanvasSize = UDim2.new()
+    if not fixed then
+        scroll.ScrollBarThickness = 3
+        scroll.ScrollBarImageColor3 = C.Pink
+        scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        scroll.CanvasSize = UDim2.new()
+    end
     scroll.Parent = box
 
     local layout = Instance.new("UIListLayout")
@@ -894,7 +876,26 @@ local function makeSlider(parent, id, labelText, min, max, default, suffix, onCh
     fill.BackgroundColor3 = C.Pink
     fill.BorderSizePixel = 0
     fill.Parent = bar
-    
+    corner(bar, 3)
+    corner(fill, 3)
+    local knob = Instance.new("Frame")
+    knob.Name = "SliderKnob"
+    knob.AnchorPoint = Vector2.new(0.5, 0.5)
+    knob.Position = UDim2.new((default - min) / (max - min), 0, 0.5, 0)
+    knob.Size = UDim2.fromOffset(11, 11)
+    knob.BackgroundColor3 = Color3.fromRGB(240, 242, 246)
+    knob.BorderSizePixel = 0
+    knob.ZIndex = bar.ZIndex + 2
+    knob.Parent = bar
+    corner(knob, 6)
+    local dot = Instance.new("Frame")
+    dot.AnchorPoint = Vector2.new(0.5, 0.5)
+    dot.Position = UDim2.fromScale(0.5, 0.5)
+    dot.Size = UDim2.fromOffset(4, 4)
+    dot.BackgroundColor3 = Color3.fromRGB(32, 35, 40)
+    dot.BorderSizePixel = 0
+    dot.Parent = knob
+    corner(dot, 3)
 
     local dragging = false
 
@@ -902,6 +903,7 @@ local function makeSlider(parent, id, labelText, min, max, default, suffix, onCh
         val = math.clamp(math.floor(val + 0.5), min, max)
         local ratio = (val - min) / (max - min)
         fill.Size = UDim2.new(ratio, 0, 1, 0)
+        knob.Position = UDim2.new(ratio, 0, 0.5, 0)
         valueText.Text = tostring(val) .. suffix
         valueText.Position = UDim2.new(ratio, -48 * ratio + 3, 0, 26)
         if not silent and onChange then
@@ -1001,22 +1003,66 @@ local function makeKeybind(parent, id, labelText, defaultKey)
     local lbl = makeLabel(parent, labelText, 10, C.Muted)
     lbl.Size = UDim2.new(1, -4, 0, 16)
 
-    local btn
-    btn = makeButton(parent, "Bind: " .. BindDisplayName(defaultKey), function()
+    local btn = Instance.new("TextButton")
+    btn.Name = id .. "_Bind"
+    btn.Size = UDim2.new(1, -4, 0, 34)
+    btn.BackgroundColor3 = C.Input
+    btn.BorderSizePixel = 0
+    btn.Text = ""
+    btn.AutoButtonColor = false
+    btn.Parent = parent
+    corner(btn, 7)
+    outline(btn, C.Border)
+
+    local caption = Instance.new("TextLabel")
+    caption.BackgroundTransparency = 1
+    caption.Position = UDim2.new(0, 10, 0, 0)
+    caption.Size = UDim2.new(1, -100, 1, 0)
+    caption.Font = Enum.Font.GothamMedium
+    caption.TextSize = 11
+    caption.TextColor3 = C.Muted
+    caption.TextXAlignment = Enum.TextXAlignment.Left
+    caption.TextTruncate = Enum.TextTruncate.AtEnd
+    caption.Text = "Keybind"
+    caption.Parent = btn
+
+    local keycap = Instance.new("TextLabel")
+    keycap.AnchorPoint = Vector2.new(1, 0.5)
+    keycap.Position = UDim2.new(1, -6, 0.5, 0)
+    keycap.Size = UDim2.new(0, 76, 0, 22)
+    keycap.BackgroundColor3 = C.Selected
+    keycap.BorderSizePixel = 0
+    keycap.Font = Enum.Font.GothamMedium
+    keycap.TextSize = 10
+    keycap.TextColor3 = C.PinkLight
+    keycap.TextTruncate = Enum.TextTruncate.AtEnd
+    keycap.Parent = btn
+    corner(keycap, 5)
+    outline(keycap, C.Border)
+
+    local function showBind(key)
+        caption.Text = "Keybind"
+        keycap.Text = BindDisplayName(key)
+        keycap.BackgroundColor3 = C.Selected
+        keycap.TextColor3 = C.PinkLight
+    end
+    showBind(defaultKey)
+
+    trackConnect(btn.MouseEnter, function()
+        btn.BackgroundColor3 = C.Off
+    end)
+    trackConnect(btn.MouseLeave, function()
+        btn.BackgroundColor3 = C.Input
+    end)
+    trackConnect(btn.MouseButton1Click, function()
         listeningTarget = id
-        btn.Text = "Press key or mouse button..."
-        btn.TextColor3 = C.PinkLight
+        caption.Text = "Press a key..."
+        keycap.Text = "..."
+        keycap.BackgroundColor3 = C.Pink
+        keycap.TextColor3 = C.Background
     end)
 
-    keybindSetters[id] = function(newKey)
-        if newKey then
-            btn.Text = "Bind: " .. BindDisplayName(newKey)
-        else
-            btn.Text = "Bind: None"
-        end
-        btn.TextColor3 = C.Text
-    end
-
+    keybindSetters[id] = showBind
     return btn
 end
 
@@ -1086,11 +1132,11 @@ end)
 makeSlider(silentSec, "Silent_Fov", "Silent FOV Size", 10, 600, Config.SilentAim.Fov, " px", function(v)
     Config.SilentAim.Fov = v
 end)
-makeToggle(silentSec, "Silent_KnockCheck", "Knock Check", Config.SilentAim.KnockCheck, function(v)
-    Config.SilentAim.KnockCheck = v
-end)
 makeToggle(silentSec, "Silent_WallCheck", "Wall Check", Config.SilentAim.WallCheck, function(v)
     Config.SilentAim.WallCheck = v
+end)
+makeToggle(silentSec, "Silent_KnockCheck", "Knock Check", Config.SilentAim.KnockCheck, function(v)
+    Config.SilentAim.KnockCheck = v
 end)
 makeToggle(silentSec, "Silent_WeaponCheck", "Weapon Check", Config.SilentAim.WeaponCheck, function(v)
     Config.SilentAim.WeaponCheck = v
@@ -1103,7 +1149,10 @@ end)
 makeToggle(espSec, "ESP_Name", "ESP Name", Config.NameESP.Enabled, function(v)
     Config.NameESP.Enabled = v
 end)
-makeToggle(espSec, "ESP_Knock", "K.O. Check", Config.KnockCheck.Enabled, function(v)
+makeToggle(espSec, "ESP_VisibleOnly", "Only Visible", Config.ESP.VisibleOnly, function(v)
+    Config.ESP.VisibleOnly = v
+end)
+makeToggle(espSec, "ESP_Knock", "Knock Check", Config.KnockCheck.Enabled, function(v)
     Config.KnockCheck.Enabled = v
 end)
 local playersSec = makeSection(eCol2, "Players", 420)
@@ -1177,6 +1226,67 @@ local function ToggleAimTrack(plr)
         end)
     end
 end
+-- Player action icons: compact, high-contrast shapes.
+local function playerActionIcon(button, kind)
+    button.Text = ""
+    button.AutoButtonColor = true
+    local holder = Instance.new("Frame")
+    holder.Name = "ActionIcon"
+    holder.Size = UDim2.fromOffset(18, 18)
+    holder.Position = UDim2.new(0.5, -9, 0.5, -9)
+    holder.BackgroundTransparency = 1
+    holder.Parent = button
+    local ink = C.Text
+    local function shape(x, y, w, h, color, radius)
+        local f = Instance.new("Frame")
+        f.BorderSizePixel = 0
+        f.BackgroundColor3 = color
+        f.Size = UDim2.fromOffset(w, h)
+        f.Position = UDim2.fromOffset(x, y)
+        f.Parent = holder
+        if radius then
+            local c = Instance.new("UICorner")
+            c.CornerRadius = UDim.new(1, 0)
+            c.Parent = f
+        end
+        return f
+    end
+    local function outlineRect(x, y, w, h)
+        local f = shape(x, y, w, h, ink, true)
+        f.BackgroundTransparency = 1
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = ink
+        stroke.Thickness = 1.8
+        stroke.Parent = f
+        return f
+    end
+    local function bar(x1, y1, x2, y2, thickness)
+        local dx, dy = x2-x1, y2-y1
+        local f = shape(0, 0, math.sqrt(dx*dx+dy*dy), thickness, ink, true)
+        f.AnchorPoint = Vector2.new(0.5, 0.5)
+        f.Position = UDim2.fromOffset((x1+x2)/2, (y1+y2)/2)
+        f.Rotation = math.deg(math.atan2(dy, dx))
+    end
+    if kind == "track" then
+        outlineRect(3, 3, 12, 12)
+        shape(7.5, 7.5, 3, 3, ink, true)
+        bar(9, 1, 9, 4, 1.5); bar(9, 14, 9, 17, 1.5)
+        bar(1, 9, 4, 9, 1.5); bar(14, 9, 17, 9, 1.5)
+    elseif kind == "spectate" then
+        -- Symmetrical eye silhouette, with a separate pupil.
+        local pts = {{1,9},{4,6},{7,4.5},{11,4.5},{14,6},{17,9},
+                     {14,12},{11,13.5},{7,13.5},{4,12},{1,9}}
+        for i = 1, #pts - 1 do
+            bar(pts[i][1], pts[i][2], pts[i+1][1], pts[i+1][2], 1.5)
+        end
+        shape(7, 7, 4, 4, ink, true)
+    elseif kind == "teleport" then
+        bar(4, 14, 14, 4, 1.8)
+        bar(7, 4, 14, 4, 1.8)
+        bar(14, 4, 14, 11, 1.8)
+    end
+end
+
 local function RefreshPlayers()
     for _, item in ipairs(playerRows) do
         item:Destroy()
@@ -1199,7 +1309,7 @@ local function RefreshPlayers()
             nameBtn.TextSize = 10
             nameBtn.Font = Enum.Font.GothamMedium
             nameBtn.TextXAlignment = Enum.TextXAlignment.Left
-            nameBtn.TextTruncate = Enum.TextTruncate.AtEnd
+            nameBtn.TextTruncate = Enum.TextTruncate.None
             nameBtn.Parent = row
             trackConnect(nameBtn.MouseButton1Click, function()
                 Config.Targeting.Selected[plr.Name] = not Config.Targeting.Selected[plr.Name]
@@ -1209,7 +1319,7 @@ local function RefreshPlayers()
             trackBtn.Size = UDim2.fromOffset(22, 22)
             trackBtn.Position = UDim2.new(1, -74, 0.5, -11)
             trackBtn.BackgroundColor3 = AimTracks[plr.UserId] and C.Pink or C.Panel
-            trackBtn.Text = "🎯"
+            playerActionIcon(trackBtn, "track")
             trackBtn.TextSize = 11
             trackBtn.Parent = row
             corner(trackBtn, 4)
@@ -1221,7 +1331,7 @@ local function RefreshPlayers()
             specBtn.Size = UDim2.fromOffset(22, 22)
             specBtn.Position = UDim2.new(1, -49, 0.5, -11)
             specBtn.BackgroundColor3 = (SpectateTarget == plr) and C.Pink or C.Panel
-            specBtn.Text = "👁"
+            playerActionIcon(specBtn, "spectate")
             specBtn.TextSize = 11
             specBtn.Parent = row
             corner(specBtn, 4)
@@ -1233,7 +1343,7 @@ local function RefreshPlayers()
             tpBtn.Size = UDim2.fromOffset(22, 22)
             tpBtn.Position = UDim2.new(1, -24, 0.5, -11)
             tpBtn.BackgroundColor3 = C.Panel
-            tpBtn.Text = "➔"
+            playerActionIcon(tpBtn, "teleport")
             tpBtn.TextColor3 = C.Text
             tpBtn.TextSize = 11
             tpBtn.Parent = row
@@ -1263,8 +1373,87 @@ trackConnect(Players.PlayerRemoving, function(plr)
     if SpectateTarget == plr then SpectateTarget = nil end
     task.defer(RefreshPlayers)
 end)
-local sCol1, sCol2 = makePage("Settings")
-local modSec = makeSection(sCol1, "Moderation", 220)
+-- ====================== TOUCH FLING ======================
+-- При касании чужого персонажа подбрасывает его: на один кадр задаём
+-- HumanoidRootPart большую скорость и сразу возвращаем обратно.
+local TouchFlingSetEnabled
+do
+local FLING_POWER = 100000
+local FlingActive = false
+local FlingToken = 0
+local FlingSpikedPart = nil
+local FlingRestoreVelocity = nil
+
+local function TouchFlingRestore()
+    local part = FlingSpikedPart
+    local vel = FlingRestoreVelocity
+    FlingSpikedPart = nil
+    FlingRestoreVelocity = nil
+    if part and part.Parent and vel then
+        pcall(function()
+            part.AssemblyLinearVelocity = vel
+        end)
+    end
+end
+
+local function TouchFlingLoop(token)
+    local movel = 0.1
+    while FlingActive and FlingToken == token and not unloaded do
+        RunService.Heartbeat:Wait()
+        if not FlingActive or FlingToken ~= token or unloaded then break end
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hrp and hrp:IsA("BasePart") and hum and hum.Health > 0 then
+            local vel = hrp.AssemblyLinearVelocity
+            local power = FLING_POWER
+            FlingRestoreVelocity = vel
+            FlingSpikedPart = hrp
+            hrp.AssemblyLinearVelocity = vel * power + Vector3.new(0, power, 0)
+            RunService.RenderStepped:Wait()
+            if FlingToken == token and FlingSpikedPart == hrp then
+                if hrp.Parent then
+                    hrp.AssemblyLinearVelocity = vel
+                end
+                FlingSpikedPart = nil
+                FlingRestoreVelocity = nil
+            end
+            if not FlingActive or FlingToken ~= token or unloaded then break end
+            if hrp.Parent then
+                RunService.Stepped:Wait()
+                if not FlingActive or FlingToken ~= token or unloaded then break end
+                if hrp.Parent then
+                    hrp.AssemblyLinearVelocity = vel + Vector3.new(0, movel, 0)
+                    movel = -movel
+                end
+            end
+        end
+    end
+    if FlingToken == token then
+        TouchFlingRestore()
+    end
+end
+
+function TouchFlingSetEnabled(enabled)
+    enabled = enabled == true
+    if enabled then
+        if FlingActive then return end
+        FlingActive = true
+        FlingToken += 1
+        local token = FlingToken
+        task.spawn(function()
+            pcall(TouchFlingLoop, token)
+        end)
+    else
+        FlingActive = false
+        FlingToken += 1
+        TouchFlingRestore()
+    end
+end
+end
+
+local mCol1, mCol2 = makePage("Misc")
+local modSec = makeSection(mCol1, "Moderation", 220)
 makeToggle(modSec, "Settings_AdminList", "Admin List", Config.AdminList.Enabled, function(v)
     Config.AdminList.Enabled = v
     if v then
@@ -1273,20 +1462,25 @@ makeToggle(modSec, "Settings_AdminList", "Admin List", Config.AdminList.Enabled,
         pcall(DestroyAdminWindow)
     end
 end)
+local funSec = makeSection(mCol2, "Fun", 110)
+makeToggle(funSec, "Misc_TouchFling", "Touch Fling", Config.Fling.Enabled, function(v)
+    Config.Fling.Enabled = v
+    TouchFlingSetEnabled(v)
+end)
 local UnloadScript
-local bindSec = makeSection(sCol2, "Menu", 220)
-makeKeybind(bindSec, "MenuKey", "Menu toggle bind:", Config.MenuKey)
-makeKeybind(bindSec, "UnloadKey", "Unload script bind:", Config.UnloadKey)
-local cfgCol1, cfgCol2 = makePage("Configs")
+local sCol1, sCol2 = makePage("Settings")
 local CONFIG_FOLDER = "xastra_Configs"
 local CONFIG_SELECTED_LIMIT = 256
 local CONFIG_MAX_NAME_BYTES = 48
-local cfgControlSec = makeSection(cfgCol1, "Config", 260)
+local cfgControlSec = makeSection(sCol1, "Config", 210)
 local cfgNameInput = makeTextBox(cfgControlSec, "Config name...")
 local selectedConfigName = nil
 local memoryConfigs = {}
-local cfgListSec = makeSection(cfgCol2, "Saved configs", 260)
+local cfgListSec = makeSection(sCol1, "Saved configs", 240)
 local cfgListButtons = {}
+local bindSec = makeSection(sCol2, "Menu", 220)
+makeKeybind(bindSec, "MenuKey", "Menu toggle bind:", Config.MenuKey)
+makeKeybind(bindSec, "UnloadKey", "Unload script bind:", Config.UnloadKey)
 
 local function ConfigPath(name)
     return CONFIG_FOLDER .. "/" .. name .. ".json"
@@ -1521,8 +1715,12 @@ local function BuildConfigData()
         },
         BoxESP = { Enabled = Config.BoxESP.Enabled == true },
         NameESP = { Enabled = Config.NameESP.Enabled == true },
+        ESP = { VisibleOnly = Config.ESP.VisibleOnly == true },
         KnockCheck = { Enabled = Config.KnockCheck.Enabled == true },
         AdminList = { Enabled = Config.AdminList.Enabled == true },
+        Fling = {
+            Enabled = Config.Fling.Enabled == true,
+        },
         Targeting = {
             TargetAll = Config.Targeting.TargetAll == true,
             Selected = selected,
@@ -1537,8 +1735,10 @@ local function IsConfigData(data)
         or type(data.AutoShot) == "table"
         or type(data.BoxESP) == "table"
         or type(data.NameESP) == "table"
+        or type(data.ESP) == "table"
         or type(data.KnockCheck) == "table"
         or type(data.AdminList) == "table"
+        or type(data.Fling) == "table"
         or type(data.Targeting) == "table"
         or data.MenuKey ~= nil
         or data.TriggerKey ~= nil
@@ -1612,11 +1812,17 @@ local function ApplyConfigData(data)
     if type(data.NameESP) == "table" then
         Config.NameESP.Enabled = AsBool(data.NameESP.Enabled, Config.NameESP.Enabled)
     end
+    if type(data.ESP) == "table" then
+        Config.ESP.VisibleOnly = AsBool(data.ESP.VisibleOnly, Config.ESP.VisibleOnly)
+    end
     if type(data.KnockCheck) == "table" then
         Config.KnockCheck.Enabled = AsBool(data.KnockCheck.Enabled, Config.KnockCheck.Enabled)
     end
     if type(data.AdminList) == "table" then
         Config.AdminList.Enabled = AsBool(data.AdminList.Enabled, Config.AdminList.Enabled)
+    end
+    if type(data.Fling) == "table" then
+        Config.Fling.Enabled = AsBool(data.Fling.Enabled, Config.Fling.Enabled)
     end
 
     local tgt = type(data.Targeting) == "table" and data.Targeting or nil
@@ -1678,9 +1884,11 @@ local function SyncUI()
     applySlider("AutoShot_ShotDelay", Config.AutoShot.ShotDelayMs)
     applyToggle("ESP_Box", Config.BoxESP.Enabled)
     applyToggle("ESP_Name", Config.NameESP.Enabled)
+    applyToggle("ESP_VisibleOnly", Config.ESP.VisibleOnly)
     applyToggle("ESP_Knock", Config.KnockCheck.Enabled)
     applyToggle("Players_TargetAll", Config.Targeting.TargetAll)
     applyToggle("Settings_AdminList", Config.AdminList.Enabled)
+    applyToggle("Misc_TouchFling", Config.Fling.Enabled)
     applyKeybind("MenuKey", Config.MenuKey)
     applyKeybind("UnloadKey", Config.UnloadKey)
     if Config.AdminList.Enabled then
@@ -1688,6 +1896,7 @@ local function SyncUI()
     else
         pcall(DestroyAdminWindow)
     end
+    pcall(TouchFlingSetEnabled, Config.Fling.Enabled == true)
     if ResetAutoShotState then pcall(ResetAutoShotState) end
     if AutoShotSyncEnabledVisual then AutoShotSyncEnabledVisual() end
     if RefreshAutoShotHosts then pcall(RefreshAutoShotHosts) end
@@ -1711,7 +1920,7 @@ local function RefreshConfigs()
         itemBtn.TextSize = 11
         itemBtn.Font = Enum.Font.GothamMedium
         itemBtn.TextXAlignment = Enum.TextXAlignment.Left
-        itemBtn.TextTruncate = Enum.TextTruncate.AtEnd
+        itemBtn.TextTruncate = Enum.TextTruncate.None
         itemBtn.AutoButtonColor = false
         itemBtn.Parent = cfgListSec
         corner(itemBtn, 4)
@@ -1766,10 +1975,10 @@ end)
 RefreshConfigs()
 
 local autoCol1, autoCol2 = makePage("AutoShot")
-local autoHostSec, autoHostBox = makeSection(autoCol1, "AutoShot", 190)
+local autoHostSec, autoHostBox = makeSection(autoCol1, "AutoShot", 225)
 -- Separate bordered panels, stacked in the left column.
 autoHostBox.LayoutOrder = 1
-autoHostBox.Size = UDim2.new(1, 0, 0, 190)
+autoHostBox.Size = UDim2.new(1, 0, 0, 225)
 makeToggle(autoHostSec, "AutoShot_Enabled", "Enable AutoShot", Config.AutoShot.Enabled, function(v)
     -- В Hold-режиме с назначенным биндом квадратик — индикатор удержания:
     -- клик по нему не включает AutoShot постоянно.
@@ -1790,10 +1999,10 @@ do
     local holder = Instance.new("Frame")
     holder.Name = "BindModeCard"
     holder.Size = UDim2.new(1, -4, 0, 76)
-    holder.BackgroundColor3 = Color3.fromRGB(20, 20, 22)
+    holder.BackgroundColor3 = C.Panel
     holder.BorderSizePixel = 0
     holder.Parent = autoHostSec
-    corner(holder, 6)
+    corner(holder, 10)
 
     local heading = makeLabel(holder, "Bind mode", 11, C.Text, Enum.Font.Gotham)
     heading.Position = UDim2.fromOffset(10, 7)
@@ -1804,9 +2013,7 @@ do
     local function updateVisual()
         for _, opt in ipairs(opts) do
             local active = currentMode == opt.mode
-            opt.button.BackgroundColor3 = active and Color3.fromRGB(57, 35, 72) or Color3.fromRGB(23, 23, 25)
-            opt.button.TextColor3 = active and Color3.fromRGB(238, 221, 255) or Color3.fromRGB(180, 180, 185)
-            opt.stroke.Color = active and Color3.fromRGB(172, 119, 222) or Color3.fromRGB(54, 54, 58)
+            opt.paint(active)
         end
     end
     local function applyModeUI(isHold, silent)
@@ -1835,12 +2042,12 @@ do
         btn.Font = Enum.Font.Gotham
         btn.AutoButtonColor = false
         btn.Parent = holder
-        corner(btn, 4)
+        corner(btn, 18)
         local stroke = Instance.new("UIStroke")
         stroke.Thickness = 1
         stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
         stroke.Parent = btn
-        table.insert(opts, {mode = mode, button = btn, stroke = stroke})
+        table.insert(opts, {mode = mode, button = btn, stroke = stroke, paint = selectionGlass(btn, stroke)})
         trackConnect(btn.MouseButton1Click, function()
             if currentMode ~= mode then applyModeUI(mode == "Hold", false) end
         end)
@@ -1851,11 +2058,11 @@ end
 
 local hostListSec, hostListBox = makeSection(autoCol1, "Select hosters", 0)
 hostListBox.LayoutOrder = 2
-hostListBox.Size = UDim2.new(1, 0, 1, -200)
+hostListBox.Size = UDim2.new(1, 0, 1, -235)
 local autoHostRows = {}
 
-local autoTimingSec = makeSection(autoCol2, "Timing", 270)
-makeToggle(autoTimingSec, "AutoShot_AllAmmo", "Fire all ammo (magazine)", Config.AutoShot.AllAmmo, function(v)
+local autoTimingSec = makeSection(autoCol2, "Timing", 290)
+makeToggle(autoTimingSec, "AutoShot_AllAmmo", "Magdump", Config.AutoShot.AllAmmo, function(v)
     Config.AutoShot.AllAmmo = v
 end)
 makeSlider(autoTimingSec, "AutoShot_MinDelay", "Min delay after hoster shot", 0, 500, Config.AutoShot.MinDelayMs, " ms", function(v)
@@ -1872,11 +2079,11 @@ makeSlider(autoTimingSec, "AutoShot_ShotDelay", "Delay between shots", 0, 1000, 
 end)
 
 local navData = {
-    { name = "Weapons",  icon = "rbxassetid://117585371853916", fallback = "W" },
-    { name = "AutoShot", icon = "rbxassetid://111172753260276", fallback = "A" },
-    { name = "ESP",      icon = "rbxassetid://129271961043125", fallback = "E" },
-    { name = "Settings", icon = "rbxassetid://89134236346107",  fallback = "S" },
-    { name = "Configs",  icon = "rbxassetid://128242480044081", fallback = "C" },
+    { name = "Weapons", label = "Weapons" },
+    { name = "ESP", label = "Visuals" },
+    { name = "AutoShot", label = "AutoShot" },
+    { name = "Misc", label = "Misc" },
+    { name = "Settings", label = "Settings" },
 }
 local function showPage(name)
     for pageName, page in pairs(pages) do
@@ -1885,62 +2092,25 @@ local function showPage(name)
     title.Text = string.upper(name)
     for navName, button in pairs(navButtons) do
         local active = navName == name
-        button.BackgroundColor3 = active and C.Panel or C.Sidebar
-        local bar = button:FindFirstChild("ActiveBar")
-        if bar then bar.Visible = active end
+        button.BackgroundTransparency = active and 0 or 1
+        button.TextColor3 = active and C.Text or C.Muted
     end
 end
 for index, item in ipairs(navData) do
-    local button = Instance.new("ImageButton")
+    local button = Instance.new("TextButton")
     button.Name = item.name .. "Button"
-    button.LayoutOrder = index
-    button.Size = UDim2.new(1, 0, 0, 64)
-    button.BackgroundColor3 = C.Sidebar
+    button.Position = UDim2.new((index-1)/5, 4, 0, 6)
+    button.Size = UDim2.new(1/5, -8, 1, -12)
+    button.BackgroundColor3 = C.Selected
+    button.BackgroundTransparency = 1
     button.BorderSizePixel = 0
-    button.Image = ""
+    button.Text = item.label
+    button.TextSize = 14
+    button.Font = Enum.Font.GothamMedium
+    button.TextColor3 = C.Muted
     button.AutoButtonColor = false
     button.Parent = navHolder
-    corner(button, 0)
-    local iconImage = Instance.new("ImageLabel")
-    iconImage.Name = "Icon"
-    iconImage.BackgroundTransparency = 1
-    iconImage.AnchorPoint = Vector2.new(0.5, 0.5)
-    iconImage.Position = UDim2.fromScale(0.5, 0.5)
-    iconImage.Size = UDim2.fromOffset(34, 34)
-    iconImage.Image = item.icon
-    iconImage.ImageColor3 = Color3.fromRGB(255, 255, 255)
-    iconImage.ScaleType = Enum.ScaleType.Fit
-    iconImage.ZIndex = button.ZIndex + 1
-    iconImage.Parent = button
-    local fallback = Instance.new("TextLabel")
-    fallback.Name = "IconFallback"
-    fallback.BackgroundTransparency = 1
-    fallback.Size = UDim2.fromScale(1, 1)
-    fallback.Text = item.fallback
-    fallback.TextColor3 = C.PinkLight
-    fallback.TextSize = 17
-    fallback.Font = Enum.Font.GothamMedium
-    fallback.TextXAlignment = Enum.TextXAlignment.Center
-    fallback.Visible = false
-    fallback.ZIndex = button.ZIndex + 2
-    fallback.Parent = button
-    if not item.icon or item.icon == "" then
-        fallback.Visible = true
-    end
-    task.delay(8, function()
-        if iconImage.Parent and not iconImage.IsLoaded then
-            fallback.Visible = true
-        end
-    end)
-    local activeBar = Instance.new("Frame")
-    activeBar.Name = "ActiveBar"
-    activeBar.Size = UDim2.new(0, 1, 1, 0)
-    activeBar.Position = UDim2.new(0, 0, 0, 0)
-    activeBar.BackgroundColor3 = C.Pink
-    activeBar.BorderSizePixel = 0
-    activeBar.Visible = false
-    activeBar.Parent = button
-    corner(activeBar, 3)
+    corner(button, 22)
     navButtons[item.name] = button
     trackConnect(button.MouseButton1Click, function() showPage(item.name) end)
 end
@@ -3069,6 +3239,57 @@ end -- silent aim block
 
 -- ====================== ESP (DRAWING API) ======================
 local ESP_Cache = {}
+-- Visibility helpers share one raycast params table; kept in a closure so the
+-- main chunk gains only one local (unoptimized Luau has a 200-local limit).
+local ESPVisibility = (function()
+    local raycastParams = RaycastParams.new()
+    raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+    raycastParams.IgnoreWater = true
+
+    -- Body parts used to prove line of sight: torso, head, root.
+    local function GetBodyParts(char)
+        local parts = {}
+        local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+        local head = char:FindFirstChild("Head")
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if torso and torso:IsA("BasePart") then table.insert(parts, torso) end
+        if head and head:IsA("BasePart") then table.insert(parts, head) end
+        if root and root:IsA("BasePart") then table.insert(parts, root) end
+        return parts
+    end
+
+    local function PointOnScreen(camera, worldPos)
+        local screenPos, onScreen = camera:WorldToViewportPoint(worldPos)
+        return onScreen == true and screenPos.Z > 0
+    end
+
+    -- Camera rays to the target body; the target, local character and camera
+    -- are excluded, so a hit means world geometry (wall, cover, other player)
+    -- blocks the view. Any clear ray makes the player visible.
+    local function HasClearSight(camera, parts, char, exclude)
+        local origin = camera.CFrame.Position
+        exclude[#exclude + 1] = char
+        raycastParams.FilterDescendantsInstances = exclude
+        local clear = false
+        for _, part in ipairs(parts) do
+            local ok, result = pcall(function()
+                return workspace:Raycast(origin, part.Position - origin, raycastParams)
+            end)
+            if ok and not result then
+                clear = true
+                break
+            end
+        end
+        exclude[#exclude] = nil
+        return clear
+    end
+
+    return {
+        GetBodyParts = GetBodyParts,
+        PointOnScreen = PointOnScreen,
+        HasClearSight = HasClearSight,
+    }
+end)()
 
 local function CreateDrawingESP(plr)
     if not IsDrawingSupported or ESP_Cache[plr] then return end
@@ -3118,6 +3339,12 @@ trackConnect(RunService.RenderStepped, function()
     local Camera = workspace.CurrentCamera
     if not Camera then return end
     if not IsDrawingSupported then return end
+    local visibleOnly = Config.ESP.VisibleOnly == true
+    local exclude = nil
+    if visibleOnly then
+        exclude = { Camera }
+        if LocalPlayer.Character then table.insert(exclude, LocalPlayer.Character) end
+    end
     for plr, drawings in pairs(ESP_Cache) do
         if not drawings.Box then continue end
         local char = plr.Character
@@ -3129,15 +3356,37 @@ trackConnect(RunService.RenderStepped, function()
         end
         local head = char:FindFirstChild("Head")
         local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso")
-        if not head or not root then
+        if not head or not root or not head:IsA("BasePart") or not root:IsA("BasePart") then
             drawings.Box.Visible = false
             drawings.Name.Visible = false
             drawings.Distance.Visible = false
             continue
         end
-        local headPos, onScreen = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0))
-        local feetPos = Camera:WorldToViewportPoint(root.Position - Vector3.new(0, 3, 0))
-        if not onScreen then
+        local headWorld = head.Position + Vector3.new(0, 0.5, 0)
+        local feetWorld = root.Position - Vector3.new(0, 3, 0)
+        local headPos, headOnScreen = Camera:WorldToViewportPoint(headWorld)
+        local feetPos = Camera:WorldToViewportPoint(feetWorld)
+        local visible = false
+        if visibleOnly then
+            local bodyParts = ESPVisibility.GetBodyParts(char)
+            if headPos.Z > 0 and #bodyParts > 0 then
+                local anyOnScreen = headOnScreen == true or ESPVisibility.PointOnScreen(Camera, feetWorld)
+                if not anyOnScreen then
+                    for _, part in ipairs(bodyParts) do
+                        if ESPVisibility.PointOnScreen(Camera, part.Position) then
+                            anyOnScreen = true
+                            break
+                        end
+                    end
+                end
+                if anyOnScreen then
+                    visible = ESPVisibility.HasClearSight(Camera, bodyParts, char, exclude)
+                end
+            end
+        else
+            visible = headOnScreen == true and headPos.Z > 0
+        end
+        if not visible then
             drawings.Box.Visible = false
             drawings.Name.Visible = false
             drawings.Distance.Visible = false
@@ -4197,10 +4446,12 @@ function RefreshAutoShotHosts()
             row.TextSize = 10
             row.Font = Enum.Font.GothamMedium
             row.TextXAlignment = Enum.TextXAlignment.Left
-            row.TextTruncate = Enum.TextTruncate.AtEnd
+            row.TextTruncate = Enum.TextTruncate.None
             row.AutoButtonColor = false
             row.Parent = hostListSec
-            corner(row, 4)
+            corner(row, 14)
+            local paintSelection = selectionGlass(row)
+            paintSelection(isSelected)
             trackConnect(row.MouseButton1Click, function()
                 if tonumber(Config.AutoShot.HostUserId) == plr.UserId then
                     Config.AutoShot.HostUserId = nil
@@ -4386,7 +4637,9 @@ UnloadScript = function()
     Config.AutoShot.Enabled = false
     Config.BoxESP.Enabled = false
     Config.NameESP.Enabled = false
+    Config.Fling.Enabled = false
     AutoShotHeld = false
+    pcall(TouchFlingSetEnabled, false)
     pcall(function() RunService:UnbindFromRenderStep("xastraTriggerBot") end)
     if ResetAutoShotState then pcall(ResetAutoShotState) end
     for _, connection in ipairs(connections) do
